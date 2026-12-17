@@ -10,6 +10,7 @@
     left: 5vw;
     width: 90vw;
     height: 90vh;
+    height: 90dvh;
     min-width: 150px;
     min-height: 140px;
     max-width: 98vw;
@@ -28,6 +29,26 @@
     font-size: 14px;
 }
 
+/* 기본 창 내부 설정 모드 전환 */
+#adv-settings-panel {
+    display: none;
+    flex: 1;
+    min-height: 0;
+    flex-direction: column;
+    overflow: hidden;
+}
+
+#adv-gallery-popup.settings-open #adv-gallery-controls,
+#adv-gallery-popup.settings-open #adv-selection-actions,
+#adv-gallery-popup.settings-open #adv-gallery-container,
+#adv-gallery-popup.settings-open #adv-pagination {
+    display: none !important;
+}
+
+#adv-gallery-popup.settings-open #adv-settings-panel {
+    display: flex;
+}
+
 /* 라이트모드 */
 #adv-gallery-popup.theme-light {
     background: rgba(248, 249, 251, 0.96);
@@ -36,17 +57,24 @@
 }
 
 #adv-gallery-popup.theme-light #adv-gallery-controls,
-#adv-gallery-popup.theme-light #adv-pagination {
+#adv-gallery-popup.theme-light #adv-pagination,
+#adv-gallery-popup.theme-light .adv-settings-header {
     background: rgba(0, 0, 0, 0.04);
     border-color: rgba(0, 0, 0, 0.12);
 }
 
 #adv-gallery-popup.theme-light .adv-ctrl-item,
 #adv-gallery-popup.theme-light #adv-btn-folder-picker,
-#adv-gallery-popup.theme-light #adv-page-input {
+#adv-gallery-popup.theme-light #adv-page-input,
+#adv-gallery-popup.theme-light .adv-set-ctrl,
+#adv-gallery-popup.theme-light .adv-set-btn {
     background: rgba(255, 255, 255, 0.85);
     border-color: rgba(0, 0, 0, 0.18);
     color: #222;
+}
+
+#adv-gallery-popup.theme-light .adv-set-row {
+    border-bottom-color: rgba(0, 0, 0, 0.08);
 }
 
 #adv-gallery-popup.theme-light #adv-folder-picker {
@@ -108,6 +136,7 @@
 #adv-gallery-popup.floating #adv-gallery-controls,
 #adv-gallery-popup.floating #adv-selection-actions,
 #adv-gallery-popup.floating #adv-gallery-container,
+#adv-gallery-popup.floating #adv-settings-panel,
 #adv-gallery-popup.floating #adv-pagination {
     display: none !important;
 }
@@ -134,6 +163,7 @@
     width: 100%;
     height: 100%;
     position: relative;
+    touch-action: manipulation;
 }
 
 #adv-floating-drag-bar {
@@ -175,6 +205,13 @@
     opacity: 1;
 }
 
+#adv-floating-pin.active {
+    background: rgba(255, 213, 79, 0.9);
+    color: #111;
+    border-color: rgba(255, 213, 79, 1);
+    opacity: 0.95;
+}
+
 #adv-floating-grid {
     flex: 1;
     min-height: 0;
@@ -207,17 +244,14 @@
 }
 
 /* 플로팅 창 모양 5종 */
-/* 1. 모서리 둥근 네모 (기본) */
 #adv-gallery-popup.floating.shape-rounded .adv-float-cell {
     border-radius: 12px;
 }
 
-/* 2. 각진 네모 */
 #adv-gallery-popup.floating.shape-square .adv-float-cell {
     border-radius: 0;
 }
 
-/* 3. 폴라로이드 */
 #adv-gallery-popup.floating.shape-polaroid .adv-float-cell {
     background: #fafafa;
     border-radius: 3px;
@@ -231,12 +265,10 @@
     box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.08);
 }
 
-/* 4. 원 / 타원 (크기 조절 시 자연스럽게 타원 변환) */
 #adv-gallery-popup.floating.shape-circle .adv-float-cell {
     border-radius: 50%;
 }
 
-/* 5. 필름 프레임 */
 #adv-gallery-popup.floating.shape-film .adv-float-cell {
     background-color: #111;
     background-image:
@@ -271,11 +303,20 @@
     border-radius: 2px;
 }
 
-/* 고정핀 ON 상태: 이미지(프레임 포함) 외 모든 UI 완전히 숨김/잠금 */
+/* 고정핀 ON 상태 공통 */
 #adv-gallery-popup.floating.pinned #adv-btn-close,
-#adv-gallery-popup.floating.pinned #adv-resize-handle,
-#adv-gallery-popup.floating.pinned #adv-floating-pin,
+#adv-gallery-popup.floating.pinned #adv-resize-handle {
+    display: none !important;
+}
+
 #adv-gallery-popup.floating.pinned #adv-floating-drag-bar {
+    cursor: default;
+    background: transparent;
+}
+
+/* 더블클릭 해제 모드일 때: 핀 버튼·드래그 바까지 전부 숨김 */
+#adv-gallery-popup.floating.pinned.unlock-dblclick #adv-floating-pin,
+#adv-gallery-popup.floating.pinned.unlock-dblclick #adv-floating-drag-bar {
     display: none !important;
 }
 
@@ -520,78 +561,23 @@ select.adv-ctrl-item {
     color: #fff;
 }
 
-/* 설정 모달 */
-#adv-settings-modal {
-    position: fixed;
-    top: 0;
-    left: 0;
-    width: 100vw;
-    height: 100vh;
-    background: rgba(0, 0, 0, 0.55);
-    backdrop-filter: blur(4px);
-    -webkit-backdrop-filter: blur(4px);
-    z-index: 10040;
-    display: none;
-    align-items: center;
-    justify-content: center;
-    padding: 16px;
-    box-sizing: border-box;
-}
-
-#adv-settings-modal.open {
-    display: flex;
-}
-
-
-.adv-settings-card {
-    width: 100%;
-    max-width: 440px;
-    max-height: 85vh;
-    background: #1d1f24;
-    color: #e8e8e8;
-    border: 1px solid #3a3d45;
-    border-radius: 12px;
-    display: flex;
-    flex-direction: column;
-    overflow: hidden;
-    box-shadow: 0 16px 40px rgba(0, 0, 0, 0.6);
-}
-
-#adv-settings-modal.theme-light .adv-settings-card {
-    background: #ffffff;
-    color: #222;
-    border-color: rgba(0, 0, 0, 0.15);
-}
-
+/* 기본 창 내부 설정 화면 */
 .adv-settings-header {
+    flex-shrink: 0;
     display: flex;
     align-items: center;
     justify-content: space-between;
-    padding: 12px 16px;
+    padding: 10px 56px 10px 14px;
     font-weight: bold;
     font-size: 15px;
-    border-bottom: 1px solid rgba(255, 255, 255, 0.1);
-}
-
-#adv-settings-modal.theme-light .adv-settings-header {
-    border-bottom-color: rgba(0, 0, 0, 0.1);
-}
-
-#adv-settings-close {
-    width: 28px;
-    height: 28px;
-    border-radius: 50%;
-    border: none;
-    background: rgba(128, 128, 128, 0.25);
-    color: inherit;
-    cursor: pointer;
-    display: flex;
-    align-items: center;
-    justify-content: center;
+    border-bottom: 1px solid var(--SmartThemeBorderColor, #3a3a3a);
+    background: rgba(0, 0, 0, 0.12);
 }
 
 .adv-settings-body {
-    padding: 8px 16px 14px;
+    flex: 1;
+    min-height: 0;
+    padding: 10px 18px 20px;
     overflow-y: auto;
     display: flex;
     flex-direction: column;
@@ -603,12 +589,8 @@ select.adv-ctrl-item {
     align-items: center;
     justify-content: space-between;
     gap: 12px;
-    padding: 10px 0;
-    border-bottom: 1px solid rgba(255, 255, 255, 0.06);
-}
-
-#adv-settings-modal.theme-light .adv-set-row {
-    border-bottom-color: rgba(0, 0, 0, 0.08);
+    padding: 12px 0;
+    border-bottom: 1px solid rgba(255, 255, 255, 0.08);
 }
 
 .adv-set-row:last-child {
@@ -627,15 +609,15 @@ select.adv-ctrl-item {
 }
 
 .adv-set-title {
-    font-size: 13px;
+    font-size: 14px;
     font-weight: 600;
 }
 
 .adv-set-desc {
-    font-size: 11px;
-    opacity: 0.7;
-    margin-top: 2px;
-    line-height: 1.35;
+    font-size: 12px;
+    opacity: 0.72;
+    margin-top: 3px;
+    line-height: 1.4;
 }
 
 .adv-set-inline {
@@ -646,7 +628,7 @@ select.adv-ctrl-item {
 }
 
 .adv-set-ctrl {
-    height: 32px;
+    height: 34px;
     padding: 0 8px;
     border-radius: 6px;
     border: 1px solid rgba(255, 255, 255, 0.2);
@@ -655,26 +637,14 @@ select.adv-ctrl-item {
     font-size: 12px;
 }
 
-#adv-settings-modal.theme-light .adv-set-ctrl {
-    background: #f3f4f6;
-    border-color: rgba(0, 0, 0, 0.18);
-    color: #222;
-}
-
 .adv-set-btn {
-    padding: 6px 10px;
+    padding: 7px 12px;
     border-radius: 6px;
     border: 1px solid rgba(255, 255, 255, 0.2);
     background: rgba(255, 255, 255, 0.08);
     color: inherit;
     font-size: 12px;
     cursor: pointer;
-}
-
-#adv-settings-modal.theme-light .adv-set-btn {
-    background: #f3f4f6;
-    border-color: rgba(0, 0, 0, 0.18);
-    color: #222;
 }
 
 .adv-set-btn-danger {
@@ -916,7 +886,9 @@ select.adv-ctrl-item {
     display: none;
     position: fixed;
     top: 0; left: 0;
-    width: 100vw; height: 100vh;
+    width: 100vw;
+    height: 100vh;
+    height: 100dvh;
     background: rgba(0, 0, 0, 0.92);
     backdrop-filter: blur(4px);
     z-index: 10000;
@@ -1042,11 +1014,12 @@ select.adv-ctrl-item {
 @media screen and (max-width: 768px) {
     #adv-gallery-popup:not(.floating) {
         top: 2vh; left: 2vw;
-        width: 96vw; height: 96vh;
+        width: 96vw; height: 96vh; height: 96dvh;
     }
     #adv-gallery-container { gap: 8px; padding: 10px; }
     .adv-ctrl-item { font-size: 12px; padding: 0 8px; }
     #adv-gallery-controls { padding-right: 14px; flex-wrap: wrap; row-gap: 6px; }
+    .adv-settings-header { padding-right: 14px; }
 
     #adv-gallery-popup:not(.floating) #adv-btn-close {
         position: static;
