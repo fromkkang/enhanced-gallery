@@ -9,7 +9,6 @@ let selectedImages = new Set();
 let favoriteImages = new Set();
 let isSelectMode = false;
 let isFloatingMode = false;
-let floatingCount = 1;
 let floatingStartIndex = 0;
 let currentPage = 1;
 let itemsPerPage = 8;
@@ -38,7 +37,7 @@ const template = `
     <button id="adv-btn-close" title="닫기"><i class="fa-solid fa-xmark"></i></button>
 
     <div id="adv-gallery-controls">
-        <div id="adv-btn-folder-picker" style="position:relative; font-weight:bold; color:var(--SmartThemeBodyColor); padding:5px 10px; background:rgba(255,255,255,0.05); border-radius:5px; cursor:pointer;">
+        <div id="adv-btn-folder-picker">
             <span class="adv-folder-label">🖼 <span id="adv-gallery-folder-name"></span> <span id="adv-gallery-meta" style="color:#999; font-weight:normal; font-size:10px;">(0장, 0MB)</span> <i class="fa-solid fa-chevron-down" style="font-size:9px; opacity:0.6;"></i></span>
 
             <div id="adv-folder-picker" style="display:none;">
@@ -59,7 +58,7 @@ const template = `
         </div>
 
         <div style="margin-left:auto; display:flex; gap:6px; align-items:center;">
-            <button class="adv-ctrl-item adv-text-btn" id="adv-btn-floating" title="채팅 위에 최신 이미지만 작게 띄워놓는 플로팅 모드">🖼 플로팅</button>
+            <button class="adv-ctrl-item adv-text-btn" id="adv-btn-floating" title="채팅 위에 최신 이미지 1장만 작게 띄워놓는 플로팅 모드">🖼 플로팅</button>
             <button class="adv-ctrl-item adv-text-btn" id="adv-btn-select" title="다중 선택 모드"><i class="fa-solid fa-list-check"></i> 선택</button>
         </div>
     </div>
@@ -72,7 +71,7 @@ const template = `
 
     <div id="adv-gallery-container"></div>
 
-    <!-- 플로팅 모드 전용 뷰 (이미지 + 최소한의 조작부) -->
+    <!-- 플로팅 모드 전용 뷰 (이미지 1장 + 최소한의 조작부) -->
     <div id="adv-floating-view">
         <div id="adv-floating-drag-bar" title="드래그해서 창 이동"></div>
         <div id="adv-floating-grid"></div>
@@ -86,14 +85,6 @@ const template = `
     </div>
 
     <div id="adv-resize-handle" title="드래그해서 창 크기 조절"></div>
-</div>
-
-<!-- 플로팅 장수 선택 팝오버 -->
-<div id="adv-float-menu" class="adv-popover-menu" style="display:none;">
-    <div class="adv-popover-title">플로팅 표시 장수</div>
-    <button class="adv-popover-item" data-float-count="1">1장</button>
-    <button class="adv-popover-item" data-float-count="2">2장</button>
-    <button class="adv-popover-item" data-float-count="3">3장</button>
 </div>
 
 <!-- 전체선택 세부 메뉴 팝오버 -->
@@ -132,7 +123,6 @@ function addWandMenuButtons() {
                 btn.innerHTML = '<div class="fa-solid fa-images extensionsMenuExtensionButton"></div><span>갤러리</span>';
 
                 btn.addEventListener('click', function () {
-                    // 마법봉으로 다시 열면 항상 기본 모드로 초기화
                     exitFloatingMode();
                     document.getElementById('adv-gallery-popup').style.display = 'flex';
                     currentFolder = null;
@@ -276,6 +266,13 @@ async function toggleFolderPicker() {
     };
 }
 
+function getActiveFolderName() {
+    if (currentFolder) return currentFolder;
+    const context = getContext();
+    if (context.groupId) return null;
+    return context.name2 || null;
+}
+
 function applySortAndFilter() {
     const sortType = document.getElementById('adv-sort-select').value;
     if (sortType === 'favorites') {
@@ -367,11 +364,59 @@ async function loadCharacterFolderImages() {
     }
 }
 
-function computeTileMinSize(n) {
-    if (n <= 4) return 180;
-    if (n <= 8) return 140;
-    if (n <= 20) return 105;
-    return Math.max(70, Math.floor(650 / Math.sqrt(n)));
+// 플로팅 모드 전용: 서버에서 최신 이미지 목록만 조용히 새로고침
+async function refreshImagesQuietly() {
+    const folder = getActiveFolderName();
+    if (!folder) return false;
+
+    const sortType = document.getElementById('adv-sort-select').value;
+    const sortOrder = sortType === 'oldest' ? 'asc' : 'desc';
+
+    try {
+        const response = await fetch('/api/images/list', {
+            method: 'POST',
+            headers: getRequestHeaders(),
+            body: JSON.stringify({
+                folder: folder,
+                sortField: 'date',
+                sortOrder: sortOrder,
+                type: MEDIA_REQUEST_TYPE.IMAGE,
+            }),
+        });
+        if (!response.ok) return false;
+        const files = await response.json();
+        const newList = files.map(file => `user/images/${folder}/${file}`);
+
+        const prevFirst = originalImages[0];
+        const prevLen = originalImages.length;
+
+        originalImages = newList;
+        if (sortType === 'favorites') {
+            currentImages = originalImages.filter(src => favoriteImages.has(src));
+        } else {
+            currentImages = [...originalImages];
+        }
+        updateGalleryMeta(originalImages);
+
+        // 새 이미지가 생겼는지 여부 반환
+        return newList.length !== prevLen || newList[0] !== prevFirst;
+    } catch (e) {
+        console.error('이미지 새로고침 에러:', e);
+        return false;
+    }
+}
+
+// N장보기에 맞춰 컬럼 수 및 카드 크기 자동 조절
+function getResponsiveColumns(n, containerWidth) {
+    if (n === 1) return 1;
+    if (n === 2) return containerWidth < 420 ? 1 : 2;
+    if (n === 3) return containerWidth < 420 ? 1 : 3;
+    if (n === 4) return 2;
+    if (n <= 6) return containerWidth < 500 ? 2 : 3;
+    if (n <= 8) return containerWidth < 500 ? 2 : 4;
+    if (n <= 12) return containerWidth < 500 ? 3 : 4;
+    if (n <= 20) return containerWidth < 500 ? 3 : 5;
+    return containerWidth < 500 ? 4 : Math.min(8, Math.ceil(Math.sqrt(n)));
 }
 
 function renderGrid() {
@@ -388,7 +433,6 @@ function renderGrid() {
     }
 
     container.innerHTML = '';
-    container.style.setProperty('--tile-min', computeTileMinSize(itemsPerPage) + 'px');
 
     const totalPages = Math.ceil(currentImages.length / itemsPerPage) || 1;
     if (currentPage > totalPages) currentPage = totalPages;
@@ -398,6 +442,10 @@ function renderGrid() {
 
     const startIdx = (currentPage - 1) * itemsPerPage;
     const pageImages = currentImages.slice(startIdx, startIdx + itemsPerPage);
+
+    const cols = getResponsiveColumns(itemsPerPage, container.clientWidth || window.innerWidth);
+    container.classList.toggle('single-view', itemsPerPage === 1);
+    container.style.gridTemplateColumns = `repeat(${cols}, minmax(0, 1fr))`;
 
     pageImages.forEach((src, idx) => {
         const card = document.createElement('div');
@@ -458,7 +506,7 @@ function renderGrid() {
 }
 
 // ---------------------------------------------------------------------
-// 플로팅 모드 (기본 모드와 완전 분리: 최신 1~3장만 깔끔하게 표시)
+// 플로팅 모드 (1장 고정)
 // ---------------------------------------------------------------------
 const FLOAT_RECT_STORAGE_KEY = 'advGalleryFloatRect';
 
@@ -489,11 +537,11 @@ function restoreFloatingRect(popup) {
         }
     } catch (e) { /* ignore */ }
 
-    const defaultW = Math.min(Math.round(window.innerWidth * 0.55), floatingCount * 170 + 24);
-    const defaultH = Math.min(Math.round(window.innerHeight * 0.35), 260);
-    popup.style.width = `${Math.max(180, defaultW)}px`;
+    const defaultW = Math.min(Math.round(window.innerWidth * 0.45), 260);
+    const defaultH = Math.min(Math.round(window.innerHeight * 0.35), 280);
+    popup.style.width = `${Math.max(160, defaultW)}px`;
     popup.style.height = `${Math.max(160, defaultH)}px`;
-    popup.style.left = `${Math.max(10, Math.round((window.innerWidth - Math.max(180, defaultW)) / 2))}px`;
+    popup.style.left = `${Math.max(10, Math.round((window.innerWidth - Math.max(160, defaultW)) / 2))}px`;
     popup.style.top = `40px`;
     popup.style.right = 'auto';
     popup.style.bottom = 'auto';
@@ -526,54 +574,54 @@ function renderFloatingView() {
 
     const total = currentImages.length;
     if (floatingStartIndex < 0) floatingStartIndex = 0;
-    if (floatingStartIndex >= total) floatingStartIndex = Math.max(0, total - floatingCount);
+    if (floatingStartIndex >= total) floatingStartIndex = 0;
 
-    const countToShow = Math.min(floatingCount, total);
-    grid.style.gridTemplateColumns = `repeat(${countToShow}, minmax(0, 1fr))`;
+    const imgIndex = floatingStartIndex;
+    const src = currentImages[imgIndex];
 
-    for (let i = 0; i < countToShow; i++) {
-        const imgIndex = (floatingStartIndex + i) % total;
-        const src = currentImages[imgIndex];
+    grid.style.gridTemplateColumns = '1fr';
 
-        const cell = document.createElement('div');
-        cell.className = 'adv-float-cell';
+    const cell = document.createElement('div');
+    cell.className = 'adv-float-cell';
 
-        const img = document.createElement('img');
-        img.src = src;
-        img.draggable = false;
-        cell.appendChild(img);
+    const img = document.createElement('img');
+    img.src = src;
+    img.draggable = false;
+    cell.appendChild(img);
 
-        // 이미지 좌측/중앙/우측 클릭 영역 처리
-        cell.addEventListener('click', (e) => {
-            e.stopPropagation();
-            const rect = cell.getBoundingClientRect();
-            const relX = (e.clientX - rect.left) / rect.width;
+    // 이미지 좌측/중앙/우측 클릭 영역 처리
+    cell.addEventListener('click', async (e) => {
+        e.stopPropagation();
+        const rect = cell.getBoundingClientRect();
+        const relX = (e.clientX - rect.left) / rect.width;
 
-            if (relX < 0.28) {
-                // 좌측: 이전 이미지
-                floatingStartIndex = (floatingStartIndex - 1 + total) % total;
-                renderFloatingView();
-            } else if (relX > 0.72) {
-                // 우측: 다음 이미지
-                floatingStartIndex = (floatingStartIndex + 1) % total;
-                renderFloatingView();
-            } else {
-                // 중앙: 크게보기
-                currentLightboxIndex = imgIndex;
-                openLightbox();
+        if (relX < 0.28) {
+            // 좌측: 이전 이미지
+            floatingStartIndex = (floatingStartIndex - 1 + currentImages.length) % currentImages.length;
+            renderFloatingView();
+        } else if (relX > 0.72) {
+            // 우측: 서버에서 새 이미지 확인 후 있으면 최신 이미지(0번)로 이동, 없으면 다음 이미지
+            const hasNew = await refreshImagesQuietly();
+            if (hasNew && currentImages.length > 0) {
+                floatingStartIndex = 0;
+            } else if (currentImages.length > 0) {
+                floatingStartIndex = (floatingStartIndex + 1) % currentImages.length;
             }
-        });
+            renderFloatingView();
+        } else {
+            // 중앙: 크게보기
+            currentLightboxIndex = imgIndex;
+            openLightbox();
+        }
+    });
 
-        grid.appendChild(cell);
-    }
+    grid.appendChild(cell);
 }
 
-function enterFloatingMode(count) {
-    floatingCount = count;
+function enterFloatingMode() {
     floatingStartIndex = 0;
     isFloatingMode = true;
 
-    // 다중 선택 모드 해제
     isSelectMode = false;
     document.getElementById('adv-btn-select').classList.remove('active');
     document.getElementById('adv-selection-actions').style.display = 'none';
@@ -603,7 +651,6 @@ function makeGalleryDraggableAndResizable() {
     const resizeHandle = document.getElementById('adv-resize-handle');
     if (!popup || !dragBar || !resizeHandle) return;
 
-    // 1) 플로팅 모드 상단 드래그 바 이동 (PC + 모바일 터치)
     let isDragging = false;
     let offsetX = 0, offsetY = 0;
 
@@ -659,7 +706,6 @@ function makeGalleryDraggableAndResizable() {
     }, { passive: false });
     document.addEventListener('touchend', endDrag);
 
-    // 2) 우하단 리사이즈 핸들 (플로팅 모드 전용, PC + 모바일 터치)
     let isResizing = false;
     let startW = 0, startH = 0, startX = 0, startY = 0;
 
@@ -714,13 +760,18 @@ function makeGalleryDraggableAndResizable() {
     document.addEventListener('touchend', endResize);
 
     window.addEventListener('resize', () => {
-        if (!isFloatingMode || popup.style.display === 'none') return;
-        clampGalleryPosition(popup);
+        if (!isFloatingMode) {
+            if (document.getElementById('adv-gallery-popup').style.display === 'flex') {
+                renderGrid();
+            }
+            return;
+        }
+        if (popup.style.display !== 'none') clampGalleryPosition(popup);
     });
 }
 
 // ---------------------------------------------------------------------
-// 라이트박스: UI 토글, 이미지 바로 위 좌상단(즐겨찾기/저장/삭제), 줌/팬
+// 라이트박스: UI 토글, 이미지 테두리 바깥 윗줄(즐겨찾기/저장/삭제), 줌/팬
 // ---------------------------------------------------------------------
 function updateLightboxTransform() {
     const stage = document.getElementById('adv-lightbox-stage');
@@ -779,7 +830,6 @@ function setupLightboxInteractions() {
     const saveBtn = document.getElementById('adv-lightbox-save');
     const delBtn = document.getElementById('adv-lightbox-del');
 
-    // 즐겨찾기
     favBtn.addEventListener('click', (e) => {
         e.stopPropagation();
         const src = currentImages[currentLightboxIndex];
@@ -808,7 +858,6 @@ function setupLightboxInteractions() {
         }
     });
 
-    // 저장하기
     saveBtn.addEventListener('click', (e) => {
         e.stopPropagation();
         const src = currentImages[currentLightboxIndex];
@@ -821,7 +870,6 @@ function setupLightboxInteractions() {
         document.body.removeChild(a);
     });
 
-    // 삭제하기
     delBtn.addEventListener('click', async (e) => {
         e.stopPropagation();
         const src = currentImages[currentLightboxIndex];
@@ -839,7 +887,6 @@ function setupLightboxInteractions() {
         }
     });
 
-    // PC 마우스 휠 줌
     lightbox.addEventListener('wheel', (e) => {
         if (lightbox.style.display !== 'flex') return;
         e.preventDefault();
@@ -878,14 +925,12 @@ function setupLightboxInteractions() {
 
     document.addEventListener('mouseup', () => { mouseDown = false; });
 
-    // PC 더블클릭 줌
     img.addEventListener('dblclick', (e) => {
         e.stopPropagation();
         if (lbScale > 1) resetLightboxZoom();
         else { lbScale = 2.5; updateLightboxTransform(); }
     });
 
-    // 이미지 클릭 -> UI 숨김/표시 토글
     let clickTimer = null;
     img.addEventListener('click', (e) => {
         e.stopPropagation();
@@ -901,7 +946,6 @@ function setupLightboxInteractions() {
         }, 200);
     });
 
-    // 배경 클릭 닫기
     lightbox.addEventListener('click', (e) => {
         if (e.target.id === 'adv-lightbox') {
             lightbox.style.display = 'none';
@@ -909,7 +953,6 @@ function setupLightboxInteractions() {
         }
     });
 
-    // 모바일 핀치 줌 / 확대 드래그 / 스와이프 / 더블탭
     let touchStartDist = 0, touchStartScale = 1;
     let touchStartX = 0, touchStartY = 0;
     let touchTransStartX = 0, touchTransStartY = 0;
@@ -1002,7 +1045,6 @@ function positionPopoverNearButton(popover, btn) {
 }
 
 function bindEvents() {
-    const floatMenu = document.getElementById('adv-float-menu');
     const selectMenu = document.getElementById('adv-select-menu');
 
     document.getElementById('adv-btn-folder-picker').addEventListener('click', (e) => {
@@ -1012,30 +1054,17 @@ function bindEvents() {
 
     document.getElementById('adv-btn-close').onclick = () => {
         document.getElementById('adv-gallery-popup').style.display = 'none';
-        floatMenu.style.display = 'none';
         selectMenu.style.display = 'none';
         isSelectMode = false;
         document.getElementById('adv-btn-select').classList.remove('active');
         document.getElementById('adv-selection-actions').style.display = 'none';
     };
 
-    // 플로팅 버튼 클릭 -> 장수 선택 메뉴 띄우기
+    // 플로팅 버튼 클릭 -> 바로 1장 플로팅 모드로 진입
     document.getElementById('adv-btn-floating').addEventListener('click', (e) => {
         e.stopPropagation();
         selectMenu.style.display = 'none';
-        if (floatMenu.style.display === 'flex') {
-            floatMenu.style.display = 'none';
-        } else {
-            positionPopoverNearButton(floatMenu, e.currentTarget);
-        }
-    });
-
-    floatMenu.querySelectorAll('[data-float-count]').forEach(item => {
-        item.addEventListener('click', () => {
-            const count = parseInt(item.dataset.floatCount, 10);
-            floatMenu.style.display = 'none';
-            enterFloatingMode(count);
-        });
+        enterFloatingMode();
     });
 
     document.getElementById('adv-sort-select').onchange = (e) => {
@@ -1046,7 +1075,6 @@ function bindEvents() {
         }
     };
 
-    // N장보기 숫자 입력 시 자동 저장
     const perPageInput = document.getElementById('adv-grid-custom-input');
     const applyPerPage = (val) => {
         let value = parseInt(val, 10);
@@ -1087,10 +1115,8 @@ function bindEvents() {
         renderGrid();
     };
 
-    // 전체선택 세부 메뉴
     document.getElementById('adv-btn-sel-all').addEventListener('click', (e) => {
         e.stopPropagation();
-        floatMenu.style.display = 'none';
         if (selectMenu.style.display === 'flex') {
             selectMenu.style.display = 'none';
         } else {
@@ -1143,9 +1169,6 @@ function bindEvents() {
         if (picker.style.display === 'block' && !picker.contains(e.target) && !pickerBtn.contains(e.target)) {
             picker.style.display = 'none';
         }
-        if (floatMenu.style.display === 'flex' && !floatMenu.contains(e.target) && !e.target.closest('#adv-btn-floating')) {
-            floatMenu.style.display = 'none';
-        }
         if (selectMenu.style.display === 'flex' && !selectMenu.contains(e.target) && !e.target.closest('#adv-btn-sel-all')) {
             selectMenu.style.display = 'none';
         }
@@ -1181,7 +1204,7 @@ async function deleteTargetImages(targetArray) {
 
     const favCount = targetArray.filter(src => favoriteImages.has(src)).length;
     const favLine = favCount > 0 ? `<div style="margin-top:8px; color:#ffd54f; font-weight:bold;">즐겨찾기 된 이미지 ${favCount}장이 포함되어있습니다</div>` : '';
-    const message = `총 ${targetArray.length}장의 이미지를 서버에서 완전히 삭제합니다. (복구 불가)${favLine}`;
+    const message = `총 ${targetArray.length}장의 이미지를 서버에서 완전히 삭제합니다.${favLine}`;
 
     const confirmed = await Popup.show.confirm(message, '', {
         okButton: '삭제',
