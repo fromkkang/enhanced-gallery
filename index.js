@@ -9,12 +9,27 @@ let selectedImages = new Set();
 let favoriteImages = new Set();
 let isSelectMode = false;
 let isFloatingMode = false;
+let isFloatingPinned = false;
 let floatingStartIndex = 0;
+let unpinOverlayTimer = null;
 let currentPage = 1;
-let itemsPerPage = 8;
 let currentLightboxIndex = 0;
 let currentFolder = null;
 let allFoldersCache = null;
+
+// 기본 커스텀 설정값
+const DEFAULT_SETTINGS = {
+    theme: 'dark',              // 'dark' | 'light'
+    layout: 'paged',            // 'paged' | 'scroll'
+    itemsPerPage: 8,            // 1 ~ 200
+    aspectMode: 'square',       // 'square' | 'original'
+    btnOpacity: 0.45,           // 0.15 ~ 1.0
+    floatingPinEnabled: true,   // true | false
+    floatingShape: 'rounded',   // 'rounded' | 'square' | 'polaroid' | 'circle' | 'film'
+    protectFavorites: false,    // true | false
+};
+
+let settings = { ...DEFAULT_SETTINGS };
 
 // 라이트박스 상태
 let lbUiHidden = false;
@@ -25,11 +40,88 @@ let lbTranslateY = 0;
 function safeSaveSettings() {
     if (extension_settings) {
         extension_settings.advGalleryFavs = [...favoriteImages];
-        extension_settings.advGalleryItemsPerPage = itemsPerPage;
+        extension_settings.advGallerySettings = { ...settings };
+        extension_settings.advGalleryItemsPerPage = settings.itemsPerPage;
     }
     localStorage.setItem('advGalleryFavs', JSON.stringify([...favoriteImages]));
-    localStorage.setItem('advGalleryItemsPerPage', String(itemsPerPage));
+    localStorage.setItem('advGallerySettings', JSON.stringify(settings));
+    localStorage.setItem('advGalleryItemsPerPage', String(settings.itemsPerPage));
     if (typeof saveSettingsDebounced === 'function') saveSettingsDebounced();
+}
+
+function applyVisualSettings() {
+    const popup = document.getElementById('adv-gallery-popup');
+    const lightbox = document.getElementById('adv-lightbox');
+    const settingsModal = document.getElementById('adv-settings-modal');
+    if (!popup) return;
+
+    // 1. 다크/라이트 모드
+    const isLight = settings.theme === 'light';
+    popup.classList.toggle('theme-light', isLight);
+    if (settingsModal) settingsModal.classList.toggle('theme-light', isLight);
+
+    // 2. 레이아웃 (페이지 넘김 vs 스크롤 보기)
+    const isScroll = settings.layout === 'scroll';
+    popup.classList.toggle('layout-scroll', isScroll);
+
+    // 3. 이미지 비율 (정사각형 vs 원본)
+    popup.classList.toggle('aspect-original', settings.aspectMode === 'original');
+
+    // 4. 동그란 버튼 투명도
+    popup.style.setProperty('--adv-btn-opacity', String(settings.btnOpacity));
+    if (lightbox) lightbox.style.setProperty('--adv-btn-opacity', String(settings.btnOpacity));
+
+    // 5. 플로팅 고정핀 버튼 활성화/비활성화
+    const pinBtn = document.getElementById('adv-floating-pin');
+    if (pinBtn) {
+        pinBtn.style.display = (settings.floatingPinEnabled && !isFloatingPinned) ? 'flex' : 'none';
+    }
+    if (!settings.floatingPinEnabled && isFloatingPinned) {
+        setFloatingPinned(false);
+    }
+
+    // 6. 플로팅 창 모양
+    popup.classList.remove('shape-rounded', 'shape-square', 'shape-polaroid', 'shape-circle', 'shape-film');
+    popup.classList.add(`shape-${settings.floatingShape || 'rounded'}`);
+
+    // 7. 설정 모달 내 UI 동기화
+    const perPageRow = document.getElementById('adv-set-row-perpage');
+    if (perPageRow) {
+        perPageRow.style.display = isScroll ? 'none' : 'flex';
+    }
+}
+
+function setFloatingPinned(pinned) {
+    isFloatingPinned = pinned;
+    const popup = document.getElementById('adv-gallery-popup');
+    const pinBtn = document.getElementById('adv-floating-pin');
+    const unpinOverlay = document.getElementById('adv-floating-unpin-overlay');
+
+    if (popup) popup.classList.toggle('pinned', pinned);
+    if (pinBtn) {
+        pinBtn.classList.toggle('active', pinned);
+        pinBtn.style.display = (settings.floatingPinEnabled && !pinned) ? 'flex' : 'none';
+    }
+    if (unpinOverlay) {
+        unpinOverlay.classList.remove('show');
+    }
+    if (unpinOverlayTimer) {
+        clearTimeout(unpinOverlayTimer);
+        unpinOverlayTimer = null;
+    }
+}
+
+function showUnpinOverlayTemporarily() {
+    if (!isFloatingPinned) return;
+    const unpinOverlay = document.getElementById('adv-floating-unpin-overlay');
+    if (!unpinOverlay) return;
+
+    unpinOverlay.classList.add('show');
+    if (unpinOverlayTimer) clearTimeout(unpinOverlayTimer);
+    unpinOverlayTimer = setTimeout(() => {
+        unpinOverlay.classList.remove('show');
+        unpinOverlayTimer = null;
+    }, 3000);
 }
 
 const template = `
@@ -52,14 +144,9 @@ const template = `
             <option value="favorites">즐겨찾기만</option>
         </select>
 
-        <div class="adv-perpage-wrap" title="화면 표시 장수 (자동 저장)">
-            <input type="number" id="adv-grid-custom-input" min="1" max="200" value="8">
-            <span class="adv-perpage-suffix">장</span>
-        </div>
-
         <div style="margin-left:auto; display:flex; gap:6px; align-items:center;">
-            <button class="adv-ctrl-item adv-text-btn" id="adv-btn-floating" title="채팅 위에 최신 이미지 1장만 작게 띄워놓는 플로팅 모드">🖼 플로팅</button>
             <button class="adv-ctrl-item adv-text-btn" id="adv-btn-select" title="다중 선택 모드"><i class="fa-solid fa-list-check"></i> 선택</button>
+            <button class="adv-ctrl-item adv-icon-btn" id="adv-btn-settings" title="갤러리 설정"><i class="fa-solid fa-gear"></i></button>
         </div>
     </div>
 
@@ -71,10 +158,16 @@ const template = `
 
     <div id="adv-gallery-container"></div>
 
-    <!-- 플로팅 모드 전용 뷰 (이미지 1장 + 최소한의 조작부) -->
+    <!-- 플로팅 모드 전용 뷰 -->
     <div id="adv-floating-view">
-        <div id="adv-floating-drag-bar" title="드래그해서 창 이동"></div>
+        <div id="adv-floating-drag-bar" title="드래그해서 창 이동">
+            <button id="adv-floating-pin" title="고정핀 (화면 잠금)"><i class="fa-solid fa-thumbtack"></i></button>
+        </div>
         <div id="adv-floating-grid"></div>
+        <!-- 잠금 상태에서 더블클릭/더블탭 시 중앙에 뜨는 고정 해제 버튼 -->
+        <div id="adv-floating-unpin-overlay">
+            <button id="adv-floating-unpin-btn"><i class="fa-solid fa-lock-open"></i> 고정 해제</button>
+        </div>
     </div>
 
     <div id="adv-pagination">
@@ -85,6 +178,119 @@ const template = `
     </div>
 
     <div id="adv-resize-handle" title="드래그해서 창 크기 조절"></div>
+</div>
+
+<!-- 커스텀 설정 모달 -->
+<div id="adv-settings-modal" style="display:none;">
+    <div class="adv-settings-card">
+        <div class="adv-settings-header">
+            <span><i class="fa-solid fa-gear"></i> 갤러리 설정</span>
+            <button id="adv-settings-close" title="닫기"><i class="fa-solid fa-xmark"></i></button>
+        </div>
+        <div class="adv-settings-body">
+            <div class="adv-set-row">
+                <div class="adv-set-info">
+                    <div class="adv-set-title">테마</div>
+                    <div class="adv-set-desc">갤러리 창의 배경과 글자 색상을 바꿉니다.</div>
+                </div>
+                <select id="adv-set-theme" class="adv-set-ctrl">
+                    <option value="dark">다크모드</option>
+                    <option value="light">라이트모드</option>
+                </select>
+            </div>
+
+            <div class="adv-set-row">
+                <div class="adv-set-info">
+                    <div class="adv-set-title">기본 보기 레이아웃</div>
+                    <div class="adv-set-desc">페이지 넘김 또는 가로폭에 맞춘 세로 스크롤로 봅니다.</div>
+                </div>
+                <select id="adv-set-layout" class="adv-set-ctrl">
+                    <option value="paged">페이지 넘김</option>
+                    <option value="scroll">스크롤 보기</option>
+                </select>
+            </div>
+
+            <div class="adv-set-row" id="adv-set-row-perpage">
+                <div class="adv-set-info">
+                    <div class="adv-set-title">페이지당 표시 장수</div>
+                    <div class="adv-set-desc">페이지 넘김 모드에서 한 화면에 보일 장수입니다.</div>
+                </div>
+                <div class="adv-set-inline">
+                    <input type="number" id="adv-set-perpage" class="adv-set-ctrl" min="1" max="200" style="width:68px; text-align:center;">
+                    <span style="font-size:12px; opacity:0.8;">장</span>
+                </div>
+            </div>
+
+            <div class="adv-set-row">
+                <div class="adv-set-info">
+                    <div class="adv-set-title">이미지 비율 맞추기</div>
+                    <div class="adv-set-desc">타일을 정사각형으로 자를지, 원본 비율로 볼지 정합니다.</div>
+                </div>
+                <select id="adv-set-aspect" class="adv-set-ctrl">
+                    <option value="square">정사각형 크롭</option>
+                    <option value="original">원본 비율</option>
+                </select>
+            </div>
+
+            <div class="adv-set-row">
+                <div class="adv-set-info">
+                    <div class="adv-set-title">플로팅 창 모양</div>
+                    <div class="adv-set-desc">플로팅으로 띄운 이미지 프레임의 모양을 고릅니다. (원은 크기 조절 시 타원 변환)</div>
+                </div>
+                <select id="adv-set-float-shape" class="adv-set-ctrl">
+                    <option value="rounded">모서리 둥근 네모</option>
+                    <option value="square">각진 네모</option>
+                    <option value="polaroid">폴라로이드</option>
+                    <option value="circle">원 / 타원</option>
+                    <option value="film">필름 프레임</option>
+                </select>
+            </div>
+
+            <div class="adv-set-row">
+                <div class="adv-set-info">
+                    <div class="adv-set-title">버튼 투명도</div>
+                    <div class="adv-set-desc">즐겨찾기·플로팅·저장·삭제 동그란 버튼의 투명도입니다.</div>
+                </div>
+                <div class="adv-set-inline">
+                    <input type="range" id="adv-set-opacity" min="15" max="100" step="5">
+                    <span id="adv-set-opacity-val" style="font-size:12px; min-width:34px; text-align:right;">45%</span>
+                </div>
+            </div>
+
+            <div class="adv-set-row">
+                <div class="adv-set-info">
+                    <div class="adv-set-title">플로팅 고정핀 활성화</div>
+                    <div class="adv-set-desc">켜면 잠금 시 이미지만 남고, 더블클릭으로 해제할 수 있습니다.</div>
+                </div>
+                <label class="adv-switch">
+                    <input type="checkbox" id="adv-set-pin-enabled">
+                    <span class="adv-slider"></span>
+                </label>
+            </div>
+
+            <div class="adv-set-row">
+                <div class="adv-set-info">
+                    <div class="adv-set-title">즐겨찾기 이미지 삭제 차단</div>
+                    <div class="adv-set-desc">삭제할 때 즐겨찾기된 이미지는 자동으로 제외합니다.</div>
+                </div>
+                <label class="adv-switch">
+                    <input type="checkbox" id="adv-set-protect-fav">
+                    <span class="adv-slider"></span>
+                </label>
+            </div>
+
+            <div class="adv-set-row adv-set-row-actions">
+                <div class="adv-set-info">
+                    <div class="adv-set-title">데이터 관리</div>
+                    <div class="adv-set-desc">플로팅 창 위치·크기나 즐겨찾기 목록을 초기화합니다.</div>
+                </div>
+                <div class="adv-set-inline" style="flex-wrap:wrap; justify-content:flex-end;">
+                    <button id="adv-set-reset-float" class="adv-set-btn">플로팅 위치 초기화</button>
+                    <button id="adv-set-reset-favs" class="adv-set-btn adv-set-btn-danger">즐겨찾기 초기화</button>
+                </div>
+            </div>
+        </div>
+    </div>
 </div>
 
 <!-- 전체선택 세부 메뉴 팝오버 -->
@@ -123,11 +329,16 @@ function addWandMenuButtons() {
                 btn.innerHTML = '<div class="fa-solid fa-images extensionsMenuExtensionButton"></div><span>갤러리</span>';
 
                 btn.addEventListener('click', function () {
+                    document.getElementById('extensionsMenuButton')?.click();
+                    // 고정핀이 켜져 있고 활성화 상태라면 플로팅 유지
+                    if (isFloatingMode && isFloatingPinned && settings.floatingPinEnabled) {
+                        document.getElementById('adv-gallery-popup').style.display = 'flex';
+                        return;
+                    }
                     exitFloatingMode();
                     document.getElementById('adv-gallery-popup').style.display = 'flex';
                     currentFolder = null;
                     loadCharacterFolderImages();
-                    document.getElementById('extensionsMenuButton')?.click();
                 });
                 menu.appendChild(btn);
             }
@@ -266,16 +477,11 @@ async function toggleFolderPicker() {
     };
 }
 
-function getActiveFolderName() {
-    if (currentFolder) return currentFolder;
-    const context = getContext();
-    if (context.groupId) return null;
-    return context.name2 || null;
-}
-
 function applySortAndFilter() {
     const sortType = document.getElementById('adv-sort-select').value;
-    if (sortType === 'favorites') {
+    if (settings.layout === 'scroll') {
+        currentImages = [...originalImages];
+    } else if (sortType === 'favorites') {
         currentImages = originalImages.filter(src => favoriteImages.has(src));
     } else {
         currentImages = [...originalImages];
@@ -323,7 +529,7 @@ async function loadCharacterFolderImages() {
     container.innerHTML = '<div class="adv-spinner" style="grid-column:1/-1;"></div>';
 
     const sortType = document.getElementById('adv-sort-select').value;
-    const sortOrder = sortType === 'oldest' ? 'asc' : 'desc';
+    const sortOrder = (settings.layout !== 'scroll' && sortType === 'oldest') ? 'asc' : 'desc';
 
     try {
         const response = await fetch('/api/images/list', {
@@ -364,10 +570,11 @@ async function loadCharacterFolderImages() {
     }
 }
 
-// 플로팅 모드 전용: 서버에서 최신 이미지 목록만 조용히 새로고침
+// 플로팅 모드 전용: 현재 채팅 캐릭터 폴더에서만 최신 이미지 목록 새로고침
 async function refreshImagesQuietly() {
-    const folder = getActiveFolderName();
-    if (!folder) return false;
+    const context = getContext();
+    if (context.groupId || !context.name2) return false;
+    const folder = context.name2;
 
     const sortType = document.getElementById('adv-sort-select').value;
     const sortOrder = sortType === 'oldest' ? 'asc' : 'desc';
@@ -387,26 +594,20 @@ async function refreshImagesQuietly() {
         const files = await response.json();
         const newList = files.map(file => `user/images/${folder}/${file}`);
 
-        const prevFirst = originalImages[0];
-        const prevLen = originalImages.length;
-
         originalImages = newList;
-        if (sortType === 'favorites') {
+        if (settings.layout !== 'scroll' && sortType === 'favorites') {
             currentImages = originalImages.filter(src => favoriteImages.has(src));
         } else {
             currentImages = [...originalImages];
         }
         updateGalleryMeta(originalImages);
-
-        // 새 이미지가 생겼는지 여부 반환
-        return newList.length !== prevLen || newList[0] !== prevFirst;
+        return true;
     } catch (e) {
         console.error('이미지 새로고침 에러:', e);
         return false;
     }
 }
 
-// N장보기에 맞춰 컬럼 수 및 카드 크기 자동 조절
 function getResponsiveColumns(n, containerWidth) {
     if (n === 1) return 1;
     if (n === 2) return containerWidth < 420 ? 1 : 2;
@@ -434,26 +635,42 @@ function renderGrid() {
 
     container.innerHTML = '';
 
-    const totalPages = Math.ceil(currentImages.length / itemsPerPage) || 1;
-    if (currentPage > totalPages) currentPage = totalPages;
-    document.getElementById('adv-page-input').value = currentPage;
-    document.getElementById('adv-page-input').max = totalPages;
-    document.getElementById('adv-page-total').textContent = `/ ${totalPages}`;
+    const isScroll = settings.layout === 'scroll';
+    const perPage = settings.itemsPerPage;
+    let startIdx = 0;
+    let displayImages = currentImages;
 
-    const startIdx = (currentPage - 1) * itemsPerPage;
-    const pageImages = currentImages.slice(startIdx, startIdx + itemsPerPage);
+    if (isScroll) {
+        container.classList.remove('single-view');
+        container.style.gridTemplateColumns = '1fr';
+    } else {
+        const totalPages = Math.ceil(currentImages.length / perPage) || 1;
+        if (currentPage > totalPages) currentPage = totalPages;
+        document.getElementById('adv-page-input').value = currentPage;
+        document.getElementById('adv-page-input').max = totalPages;
+        document.getElementById('adv-page-total').textContent = `/ ${totalPages}`;
 
-    const cols = getResponsiveColumns(itemsPerPage, container.clientWidth || window.innerWidth);
-    container.classList.toggle('single-view', itemsPerPage === 1);
-    container.style.gridTemplateColumns = `repeat(${cols}, minmax(0, 1fr))`;
+        startIdx = (currentPage - 1) * perPage;
+        displayImages = currentImages.slice(startIdx, startIdx + perPage);
 
-    pageImages.forEach((src, idx) => {
+        const cols = getResponsiveColumns(perPage, container.clientWidth || window.innerWidth);
+        container.classList.toggle('single-view', perPage === 1);
+        container.style.gridTemplateColumns = `repeat(${cols}, minmax(0, 1fr))`;
+    }
+
+    displayImages.forEach((src, idx) => {
+        const actualIndex = startIdx + idx;
         const card = document.createElement('div');
         card.className = `adv-img-card ${selectedImages.has(src) ? 'selected' : ''}`;
 
+        // 좌측 상단 버튼 묶음 (즐겨찾기 + 그 아래 플로팅 버튼)
+        const cardActions = document.createElement('div');
+        cardActions.className = 'adv-card-actions';
+
         const favBtn = document.createElement('button');
         const isFav = favoriteImages.has(src);
-        favBtn.className = `adv-btn-fav ${isFav ? 'active' : ''}`;
+        favBtn.className = `adv-card-btn adv-btn-fav ${isFav ? 'active' : ''}`;
+        favBtn.title = '즐겨찾기';
         favBtn.innerHTML = isFav ? '<i class="fa-solid fa-star"></i>' : '<i class="fa-regular fa-star"></i>';
 
         favBtn.onclick = (e) => {
@@ -465,7 +682,7 @@ function renderGrid() {
 
             safeSaveSettings();
 
-            if (document.getElementById('adv-sort-select').value === 'favorites') {
+            if (settings.layout !== 'scroll' && document.getElementById('adv-sort-select').value === 'favorites') {
                 applySortAndFilter();
                 return;
             }
@@ -475,8 +692,23 @@ function renderGrid() {
             favBtn.innerHTML = nowFav ? '<i class="fa-solid fa-star"></i>' : '<i class="fa-regular fa-star"></i>';
         };
 
+        const floatBtn = document.createElement('button');
+        floatBtn.className = 'adv-card-btn adv-btn-card-float';
+        floatBtn.title = '이 이미지 플로팅하기';
+        floatBtn.innerHTML = '<i class="fa-solid fa-up-right-from-square"></i>';
+
+        floatBtn.onclick = (e) => {
+            e.preventDefault();
+            e.stopPropagation();
+            enterFloatingMode(actualIndex);
+        };
+
+        cardActions.appendChild(favBtn);
+        cardActions.appendChild(floatBtn);
+
         const img = document.createElement('img');
         img.src = src;
+        img.loading = 'lazy';
         img.onerror = () => {
             originalImages = originalImages.filter(i => i !== src);
             currentImages = currentImages.filter(i => i !== src);
@@ -484,7 +716,7 @@ function renderGrid() {
             updateGalleryMeta(originalImages);
         };
 
-        card.appendChild(favBtn);
+        card.appendChild(cardActions);
         card.appendChild(img);
 
         card.onclick = () => {
@@ -497,7 +729,7 @@ function renderGrid() {
                 document.getElementById('adv-sel-count').innerText = selectedImages.size;
                 renderGrid();
             } else {
-                currentLightboxIndex = startIdx + idx;
+                currentLightboxIndex = actualIndex;
                 openLightbox();
             }
         };
@@ -506,7 +738,7 @@ function renderGrid() {
 }
 
 // ---------------------------------------------------------------------
-// 플로팅 모드 (1장 고정)
+// 플로팅 모드 (이미지별 버튼 진입 + 모양 5종 + 잠금 시 더블클릭 해제)
 // ---------------------------------------------------------------------
 const FLOAT_RECT_STORAGE_KEY = 'advGalleryFloatRect';
 
@@ -574,7 +806,7 @@ function renderFloatingView() {
 
     const total = currentImages.length;
     if (floatingStartIndex < 0) floatingStartIndex = 0;
-    if (floatingStartIndex >= total) floatingStartIndex = 0;
+    if (floatingStartIndex >= total) floatingStartIndex = total - 1;
 
     const imgIndex = floatingStartIndex;
     const src = currentImages[imgIndex];
@@ -589,27 +821,41 @@ function renderFloatingView() {
     img.draggable = false;
     cell.appendChild(img);
 
-    // 이미지 좌측/중앙/우측 클릭 영역 처리
+    const isOldestSort = settings.layout !== 'scroll' && document.getElementById('adv-sort-select').value === 'oldest';
+
     cell.addEventListener('click', async (e) => {
+        if (isFloatingPinned) return;
         e.stopPropagation();
         const rect = cell.getBoundingClientRect();
         const relX = (e.clientX - rect.left) / rect.width;
 
         if (relX < 0.28) {
-            // 좌측: 이전 이미지
-            floatingStartIndex = (floatingStartIndex - 1 + currentImages.length) % currentImages.length;
+            if (isOldestSort) {
+                if (floatingStartIndex > 0) floatingStartIndex--;
+            } else {
+                if (floatingStartIndex < currentImages.length - 1) floatingStartIndex++;
+            }
             renderFloatingView();
         } else if (relX > 0.72) {
-            // 우측: 서버에서 새 이미지 확인 후 있으면 최신 이미지(0번)로 이동, 없으면 다음 이미지
-            const hasNew = await refreshImagesQuietly();
-            if (hasNew && currentImages.length > 0) {
-                floatingStartIndex = 0;
-            } else if (currentImages.length > 0) {
-                floatingStartIndex = (floatingStartIndex + 1) % currentImages.length;
+            const currentSrc = currentImages[imgIndex];
+            await refreshImagesQuietly();
+            if (currentImages.length === 0) {
+                renderFloatingView();
+                return;
+            }
+
+            const newIdx = currentImages.indexOf(currentSrc);
+            if (newIdx !== -1) {
+                if (isOldestSort) {
+                    floatingStartIndex = Math.min(newIdx + 1, currentImages.length - 1);
+                } else {
+                    floatingStartIndex = Math.max(newIdx - 1, 0);
+                }
+            } else {
+                floatingStartIndex = Math.min(floatingStartIndex, currentImages.length - 1);
             }
             renderFloatingView();
         } else {
-            // 중앙: 크게보기
             currentLightboxIndex = imgIndex;
             openLightbox();
         }
@@ -618,8 +864,8 @@ function renderFloatingView() {
     grid.appendChild(cell);
 }
 
-function enterFloatingMode() {
-    floatingStartIndex = 0;
+function enterFloatingMode(startIndex = 0) {
+    floatingStartIndex = startIndex;
     isFloatingMode = true;
 
     isSelectMode = false;
@@ -627,7 +873,9 @@ function enterFloatingMode() {
     document.getElementById('adv-selection-actions').style.display = 'none';
 
     const popup = document.getElementById('adv-gallery-popup');
+    setFloatingPinned(false);
     popup.classList.add('floating');
+    applyVisualSettings();
     restoreFloatingRect(popup);
     renderFloatingView();
 }
@@ -635,8 +883,9 @@ function enterFloatingMode() {
 function exitFloatingMode() {
     if (!isFloatingMode) return;
     isFloatingMode = false;
+    setFloatingPinned(false);
     const popup = document.getElementById('adv-gallery-popup');
-    popup.classList.remove('floating');
+    popup.classList.remove('floating', 'pinned');
     popup.style.top = '';
     popup.style.left = '';
     popup.style.right = '';
@@ -654,8 +903,9 @@ function makeGalleryDraggableAndResizable() {
     let isDragging = false;
     let offsetX = 0, offsetY = 0;
 
-    function startDrag(clientX, clientY, isTouch) {
-        if (!isFloatingMode) return false;
+    function startDrag(clientX, clientY, target, isTouch) {
+        if (!isFloatingMode || isFloatingPinned) return false;
+        if (target && target.closest('#adv-floating-pin')) return false;
         const rect = popup.getBoundingClientRect();
         offsetX = clientX - rect.left;
         offsetY = clientY - rect.top;
@@ -688,7 +938,7 @@ function makeGalleryDraggableAndResizable() {
 
     dragBar.addEventListener('mousedown', (e) => {
         if (e.button !== 0) return;
-        if (startDrag(e.clientX, e.clientY, false)) e.preventDefault();
+        if (startDrag(e.clientX, e.clientY, e.target, false)) e.preventDefault();
     });
     document.addEventListener('mousemove', (e) => moveDrag(e.clientX, e.clientY));
     document.addEventListener('mouseup', endDrag);
@@ -696,7 +946,7 @@ function makeGalleryDraggableAndResizable() {
     dragBar.addEventListener('touchstart', (e) => {
         if (e.touches.length !== 1) return;
         const t = e.touches[0];
-        startDrag(t.clientX, t.clientY, true);
+        startDrag(t.clientX, t.clientY, e.target, true);
     }, { passive: true });
     document.addEventListener('touchmove', (e) => {
         if (!isDragging || e.touches.length !== 1) return;
@@ -710,7 +960,7 @@ function makeGalleryDraggableAndResizable() {
     let startW = 0, startH = 0, startX = 0, startY = 0;
 
     function startResize(clientX, clientY) {
-        if (!isFloatingMode) return;
+        if (!isFloatingMode || isFloatingPinned) return;
         const rect = popup.getBoundingClientRect();
         startW = rect.width;
         startH = rect.height;
@@ -771,7 +1021,7 @@ function makeGalleryDraggableAndResizable() {
 }
 
 // ---------------------------------------------------------------------
-// 라이트박스: UI 토글, 이미지 테두리 바깥 윗줄(즐겨찾기/저장/삭제), 줌/팬
+// 라이트박스
 // ---------------------------------------------------------------------
 function updateLightboxTransform() {
     const stage = document.getElementById('adv-lightbox-stage');
@@ -841,7 +1091,7 @@ function setupLightboxInteractions() {
         safeSaveSettings();
         updateLightboxFavBtn();
 
-        if (document.getElementById('adv-sort-select').value === 'favorites') {
+        if (settings.layout !== 'scroll' && document.getElementById('adv-sort-select').value === 'favorites') {
             applySortAndFilter();
             if (currentImages.length === 0) {
                 lightbox.style.display = 'none';
@@ -1044,8 +1294,23 @@ function positionPopoverNearButton(popover, btn) {
     popover.style.top = `${rect.bottom + 6}px`;
 }
 
+function syncSettingsModalInputs() {
+    document.getElementById('adv-set-theme').value = settings.theme;
+    document.getElementById('adv-set-layout').value = settings.layout;
+    document.getElementById('adv-set-perpage').value = settings.itemsPerPage;
+    document.getElementById('adv-set-aspect').value = settings.aspectMode;
+    document.getElementById('adv-set-float-shape').value = settings.floatingShape || 'rounded';
+    document.getElementById('adv-set-opacity').value = Math.round(settings.btnOpacity * 100);
+    document.getElementById('adv-set-opacity-val').textContent = `${Math.round(settings.btnOpacity * 100)}%`;
+    document.getElementById('adv-set-pin-enabled').checked = !!settings.floatingPinEnabled;
+    document.getElementById('adv-set-protect-fav').checked = !!settings.protectFavorites;
+    const perPageRow = document.getElementById('adv-set-row-perpage');
+    if (perPageRow) perPageRow.style.display = settings.layout === 'scroll' ? 'none' : 'flex';
+}
+
 function bindEvents() {
     const selectMenu = document.getElementById('adv-select-menu');
+    const settingsModal = document.getElementById('adv-settings-modal');
 
     document.getElementById('adv-btn-folder-picker').addEventListener('click', (e) => {
         e.stopPropagation();
@@ -1060,11 +1325,130 @@ function bindEvents() {
         document.getElementById('adv-selection-actions').style.display = 'none';
     };
 
-    // 플로팅 버튼 클릭 -> 바로 1장 플로팅 모드로 진입
-    document.getElementById('adv-btn-floating').addEventListener('click', (e) => {
+    // 설정 버튼 열기/닫기
+    document.getElementById('adv-btn-settings').addEventListener('click', (e) => {
         e.stopPropagation();
-        selectMenu.style.display = 'none';
-        enterFloatingMode();
+        syncSettingsModalInputs();
+        settingsModal.style.display = 'flex';
+    });
+    document.getElementById('adv-settings-close').addEventListener('click', () => {
+        settingsModal.style.display = 'none';
+    });
+    settingsModal.addEventListener('click', (e) => {
+        if (e.target.id === 'adv-settings-modal') settingsModal.style.display = 'none';
+    });
+
+    // 설정 항목 이벤트
+    document.getElementById('adv-set-theme').addEventListener('change', (e) => {
+        settings.theme = e.target.value;
+        safeSaveSettings();
+        applyVisualSettings();
+    });
+
+    document.getElementById('adv-set-layout').addEventListener('change', (e) => {
+        settings.layout = e.target.value;
+        safeSaveSettings();
+        applyVisualSettings();
+        applySortAndFilter();
+    });
+
+    document.getElementById('adv-set-perpage').addEventListener('change', (e) => {
+        let value = parseInt(e.target.value, 10);
+        if (!value || value < 1) value = 1;
+        if (value > 200) value = 200;
+        settings.itemsPerPage = value;
+        e.target.value = value;
+        safeSaveSettings();
+        currentPage = 1;
+        renderGrid();
+    });
+
+    document.getElementById('adv-set-aspect').addEventListener('change', (e) => {
+        settings.aspectMode = e.target.value;
+        safeSaveSettings();
+        applyVisualSettings();
+    });
+
+    document.getElementById('adv-set-float-shape').addEventListener('change', (e) => {
+        settings.floatingShape = e.target.value;
+        safeSaveSettings();
+        applyVisualSettings();
+    });
+
+    document.getElementById('adv-set-opacity').addEventListener('input', (e) => {
+        const pct = parseInt(e.target.value, 10);
+        settings.btnOpacity = pct / 100;
+        document.getElementById('adv-set-opacity-val').textContent = `${pct}%`;
+        applyVisualSettings();
+    });
+    document.getElementById('adv-set-opacity').addEventListener('change', () => {
+        safeSaveSettings();
+    });
+
+    document.getElementById('adv-set-pin-enabled').addEventListener('change', (e) => {
+        settings.floatingPinEnabled = e.target.checked;
+        safeSaveSettings();
+        applyVisualSettings();
+    });
+
+    document.getElementById('adv-set-protect-fav').addEventListener('change', (e) => {
+        settings.protectFavorites = e.target.checked;
+        safeSaveSettings();
+    });
+
+    document.getElementById('adv-set-reset-float').addEventListener('click', () => {
+        localStorage.removeItem(FLOAT_RECT_STORAGE_KEY);
+        const popup = document.getElementById('adv-gallery-popup');
+        if (isFloatingMode) restoreFloatingRect(popup);
+        toastr.success('플로팅 창 위치와 크기가 초기화되었습니다.');
+    });
+
+    document.getElementById('adv-set-reset-favs').addEventListener('click', async () => {
+        const ok = await Popup.show.confirm('저장된 모든 즐겨찾기 목록을 초기화할까요?', '', {
+            okButton: '초기화',
+            cancelButton: '취소',
+        });
+        if (!ok) return;
+        favoriteImages.clear();
+        safeSaveSettings();
+        applySortAndFilter();
+        toastr.success('즐겨찾기 목록이 초기화되었습니다.');
+    });
+
+    // 플로팅 고정핀 버튼 (잠금 ON)
+    document.getElementById('adv-floating-pin').addEventListener('click', (e) => {
+        if (!settings.floatingPinEnabled) return;
+        e.stopPropagation();
+        setFloatingPinned(true);
+    });
+
+    // 잠금 상태에서 플로팅 영역 더블클릭 / 모바일 더블탭 시 '고정 해제' 버튼 표시
+    const floatingView = document.getElementById('adv-floating-view');
+    floatingView.addEventListener('dblclick', (e) => {
+        if (!isFloatingMode || !isFloatingPinned) return;
+        if (e.target.closest('#adv-floating-unpin-btn')) return;
+        e.stopPropagation();
+        showUnpinOverlayTemporarily();
+    });
+
+    let lastFloatTapTime = 0;
+    floatingView.addEventListener('touchend', (e) => {
+        if (!isFloatingMode || !isFloatingPinned) return;
+        if (e.target.closest('#adv-floating-unpin-btn')) return;
+        const now = Date.now();
+        if (now - lastFloatTapTime < 280) {
+            e.preventDefault();
+            showUnpinOverlayTemporarily();
+            lastFloatTapTime = 0;
+        } else {
+            lastFloatTapTime = now;
+        }
+    });
+
+    // 중앙 '고정 해제' 버튼 클릭
+    document.getElementById('adv-floating-unpin-btn').addEventListener('click', (e) => {
+        e.stopPropagation();
+        setFloatingPinned(false);
     });
 
     document.getElementById('adv-sort-select').onchange = (e) => {
@@ -1075,30 +1459,11 @@ function bindEvents() {
         }
     };
 
-    const perPageInput = document.getElementById('adv-grid-custom-input');
-    const applyPerPage = (val) => {
-        let value = parseInt(val, 10);
-        if (!value || value < 1) value = 1;
-        if (value > 200) value = 200;
-        itemsPerPage = value;
-        perPageInput.value = value;
-        safeSaveSettings();
-        currentPage = 1;
-        renderGrid();
-    };
-    perPageInput.addEventListener('change', (e) => applyPerPage(e.target.value));
-    perPageInput.addEventListener('keydown', (e) => {
-        if (e.key === 'Enter') {
-            applyPerPage(e.target.value);
-            e.target.blur();
-        }
-    });
-
     document.getElementById('adv-btn-prev-page').onclick = () => { if (currentPage > 1) { currentPage--; renderGrid(); } };
-    document.getElementById('adv-btn-next-page').onclick = () => { if (currentPage < Math.ceil(currentImages.length / itemsPerPage)) { currentPage++; renderGrid(); } };
+    document.getElementById('adv-btn-next-page').onclick = () => { if (currentPage < Math.ceil(currentImages.length / settings.itemsPerPage)) { currentPage++; renderGrid(); } };
 
     document.getElementById('adv-page-input').addEventListener('change', (e) => {
-        const totalPages = Math.ceil(currentImages.length / itemsPerPage) || 1;
+        const totalPages = Math.ceil(currentImages.length / settings.itemsPerPage) || 1;
         let target = parseInt(e.target.value, 10) || 1;
         target = Math.min(Math.max(target, 1), totalPages);
         currentPage = target;
@@ -1131,8 +1496,12 @@ function bindEvents() {
             selectedImages.clear();
 
             if (mode === 'page') {
-                const startIdx = (currentPage - 1) * itemsPerPage;
-                currentImages.slice(startIdx, startIdx + itemsPerPage).forEach(src => selectedImages.add(src));
+                if (settings.layout === 'scroll') {
+                    currentImages.forEach(src => selectedImages.add(src));
+                } else {
+                    const startIdx = (currentPage - 1) * settings.itemsPerPage;
+                    currentImages.slice(startIdx, startIdx + settings.itemsPerPage).forEach(src => selectedImages.add(src));
+                }
             } else if (mode === 'all') {
                 currentImages.forEach(src => selectedImages.add(src));
             } else if (mode === 'favs') {
@@ -1179,13 +1548,16 @@ function bindEvents() {
     document.addEventListener('keydown', (e) => {
         const lightbox = document.getElementById('adv-lightbox');
         const lightboxOpen = lightbox.style.display === 'flex';
+        const settingsOpen = settingsModal.style.display === 'flex';
         const popupOpen = document.getElementById('adv-gallery-popup').style.display === 'flex';
 
         if (e.key === 'Escape') {
             if (lightboxOpen) {
                 lightbox.style.display = 'none';
                 resetLightboxZoom();
-            } else if (popupOpen) {
+            } else if (settingsOpen) {
+                settingsModal.style.display = 'none';
+            } else if (popupOpen && !isFloatingPinned) {
                 document.getElementById('adv-btn-close').click();
             }
         } else if (lightboxOpen && e.key === 'ArrowLeft') {
@@ -1197,14 +1569,28 @@ function bindEvents() {
 }
 
 async function deleteTargetImages(targetArray) {
-    if (targetArray.length === 0) {
-        toastr.warning('삭제 대상 이미지가 없습니다.');
+    let targets = [...targetArray];
+    let skippedFavCount = 0;
+
+    if (settings.protectFavorites) {
+        const before = targets.length;
+        targets = targets.filter(src => !favoriteImages.has(src));
+        skippedFavCount = before - targets.length;
+    }
+
+    if (targets.length === 0) {
+        if (skippedFavCount > 0) {
+            toastr.warning('즐겨찾기 보호 설정으로 인해 삭제할 이미지가 없습니다.');
+        } else {
+            toastr.warning('삭제 대상 이미지가 없습니다.');
+        }
         return false;
     }
 
-    const favCount = targetArray.filter(src => favoriteImages.has(src)).length;
+    const favCount = targets.filter(src => favoriteImages.has(src)).length;
     const favLine = favCount > 0 ? `<div style="margin-top:8px; color:#ffd54f; font-weight:bold;">즐겨찾기 된 이미지 ${favCount}장이 포함되어있습니다</div>` : '';
-    const message = `총 ${targetArray.length}장의 이미지를 서버에서 완전히 삭제합니다.${favLine}`;
+    const skipLine = skippedFavCount > 0 ? `<div style="margin-top:6px; font-size:12px; opacity:0.8;">(즐겨찾기 ${skippedFavCount}장은 보호 설정으로 제외됨)</div>` : '';
+    const message = `총 ${targets.length}장의 이미지를 서버에서 완전히 삭제합니다.${favLine}${skipLine}`;
 
     const confirmed = await Popup.show.confirm(message, '', {
         okButton: '삭제',
@@ -1215,7 +1601,7 @@ async function deleteTargetImages(targetArray) {
     const headers = getRequestHeaders();
     let failCount = 0;
 
-    for (let src of targetArray) {
+    for (let src of targets) {
         try {
             const res = await fetch('/api/images/delete', {
                 method: 'POST',
@@ -1241,7 +1627,7 @@ async function deleteTargetImages(targetArray) {
     selectedImages.clear();
     document.getElementById('adv-sel-count').innerText = '0';
 
-    const totalPages = Math.ceil(currentImages.length / itemsPerPage) || 1;
+    const totalPages = Math.ceil(currentImages.length / settings.itemsPerPage) || 1;
     if (currentPage > totalPages) currentPage = totalPages;
 
     if (isFloatingMode) {
@@ -1252,11 +1638,11 @@ async function deleteTargetImages(targetArray) {
     updateGalleryMeta(originalImages);
 
     if (failCount > 0) {
-        toastr.error(`${targetArray.length - failCount}장 삭제 완료, ${failCount}장은 실패했습니다. (콘솔 확인)`);
+        toastr.error(`${targets.length - failCount}장 삭제 완료, ${failCount}장은 실패했습니다. (콘솔 확인)`);
     } else {
         toastr.success('삭제 완료! 채팅창의 엑박을 치우려면 메시지를 새로고침/수정해야 합니다.');
     }
-    return failCount < targetArray.length;
+    return failCount < targets.length;
 }
 
 jQuery(function () {
@@ -1268,21 +1654,26 @@ jQuery(function () {
     }
     favoriteImages = new Set(loadedFavs);
 
-    let savedPerPage = 8;
-    if (extension_settings && extension_settings.advGalleryItemsPerPage) {
-        savedPerPage = parseInt(extension_settings.advGalleryItemsPerPage, 10);
+    // 저장된 설정 불러오기 (새로고침 시 플로팅 창은 항상 닫힌 상태로 시작)
+    let loadedSettings = null;
+    if (extension_settings && extension_settings.advGallerySettings) {
+        loadedSettings = extension_settings.advGallerySettings;
     } else {
-        const localPerPage = parseInt(localStorage.getItem('advGalleryItemsPerPage'), 10);
-        if (!isNaN(localPerPage)) savedPerPage = localPerPage;
+        try {
+            loadedSettings = JSON.parse(localStorage.getItem('advGallerySettings'));
+        } catch (e) { /* ignore */ }
     }
-    if (savedPerPage >= 1 && savedPerPage <= 200) itemsPerPage = savedPerPage;
+    if (loadedSettings && typeof loadedSettings === 'object') {
+        settings = { ...DEFAULT_SETTINGS, ...loadedSettings };
+    } else {
+        const legacyPerPage = parseInt(localStorage.getItem('advGalleryItemsPerPage'), 10);
+        if (legacyPerPage >= 1 && legacyPerPage <= 200) settings.itemsPerPage = legacyPerPage;
+    }
 
     document.body.insertAdjacentHTML('beforeend', template);
     document.body.appendChild(document.getElementById('adv-folder-picker'));
 
-    const perPageInput = document.getElementById('adv-grid-custom-input');
-    if (perPageInput) perPageInput.value = itemsPerPage;
-
+    applyVisualSettings();
     addWandMenuButtons();
     bindEvents();
     makeGalleryDraggableAndResizable();
