@@ -2,7 +2,7 @@
     "name": "enhanced-gallery",
     "display_name": "Enhanced Gallery",
     "description": "기본 갤러리 확장 개선.",
-    "version": "1.0.0",
+    "version": "1.5.0",
     "author": "YourName",
     "js": "index.js",
     "css": "style.css",
