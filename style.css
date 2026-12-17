@@ -1,5 +1,6 @@
 :root {
     --adv-accent: #3b9dff;
+    --adv-btn-opacity: 0.45;
 }
 
 #adv-gallery-popup {
@@ -27,12 +28,81 @@
     font-size: 14px;
 }
 
-/* 플로팅 모드: 파란 테두리 없음, 이미지 1장 중심으로 최소화 */
+/* 라이트모드 */
+#adv-gallery-popup.theme-light {
+    background: rgba(248, 249, 251, 0.96);
+    border-color: rgba(0, 0, 0, 0.14);
+    color: #222;
+}
+
+#adv-gallery-popup.theme-light #adv-gallery-controls,
+#adv-gallery-popup.theme-light #adv-pagination {
+    background: rgba(0, 0, 0, 0.04);
+    border-color: rgba(0, 0, 0, 0.12);
+}
+
+#adv-gallery-popup.theme-light .adv-ctrl-item,
+#adv-gallery-popup.theme-light #adv-btn-folder-picker,
+#adv-gallery-popup.theme-light #adv-page-input {
+    background: rgba(255, 255, 255, 0.85);
+    border-color: rgba(0, 0, 0, 0.18);
+    color: #222;
+}
+
+#adv-gallery-popup.theme-light #adv-folder-picker {
+    background: #fff;
+    border-color: rgba(0, 0, 0, 0.18);
+    color: #222;
+}
+
+#adv-gallery-popup.theme-light #adv-folder-search {
+    background: #f2f3f5;
+    border-color: rgba(0, 0, 0, 0.15);
+    color: #222;
+}
+
+/* 스크롤 보기 모드: 정렬 드롭다운 & 페이지네이션 숨김 */
+#adv-gallery-popup.layout-scroll #adv-sort-select,
+#adv-gallery-popup.layout-scroll #adv-pagination {
+    display: none !important;
+}
+
+#adv-gallery-popup.layout-scroll #adv-gallery-container {
+    gap: 10px;
+    padding: 10px;
+}
+
+#adv-gallery-popup.layout-scroll .adv-img-card {
+    width: 100%;
+    aspect-ratio: auto;
+    border-radius: 6px;
+}
+
+#adv-gallery-popup.layout-scroll .adv-img-card img {
+    width: 100%;
+    height: auto;
+    object-fit: contain;
+}
+
+/* 원본 비율 모드 */
+#adv-gallery-popup.aspect-original .adv-img-card {
+    aspect-ratio: auto;
+}
+
+#adv-gallery-popup.aspect-original .adv-img-card img {
+    height: auto;
+    object-fit: contain;
+}
+
+/* 플로팅 모드 공통 */
 #adv-gallery-popup.floating {
-    background: rgba(0, 0, 0, 0.35);
-    border: 1px solid rgba(255, 255, 255, 0.14);
-    border-radius: 10px;
-    box-shadow: 0 8px 28px rgba(0, 0, 0, 0.55);
+    background: transparent;
+    border: none;
+    box-shadow: none;
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+    overflow: visible;
+    border-radius: 0;
 }
 
 #adv-gallery-popup.floating #adv-gallery-controls,
@@ -49,12 +119,13 @@
 #adv-gallery-popup.floating #adv-btn-close {
     top: 6px;
     right: 6px;
-    width: 26px;
-    height: 26px;
-    font-size: 12px;
+    width: 24px;
+    height: 24px;
+    font-size: 11px;
     background: rgba(0, 0, 0, 0.55);
     position: absolute;
     margin: 0;
+    z-index: 10004;
 }
 
 #adv-floating-view {
@@ -66,29 +137,64 @@
 }
 
 #adv-floating-drag-bar {
-    height: 18px;
-    flex-shrink: 0;
+    position: absolute;
+    top: 0;
+    left: 0;
+    right: 0;
+    height: 30px;
     cursor: move;
-    background: linear-gradient(to bottom, rgba(0, 0, 0, 0.45), transparent);
+    background: linear-gradient(to bottom, rgba(0, 0, 0, 0.35), transparent);
     touch-action: none;
+    display: flex;
+    align-items: center;
+    padding: 0 6px;
+    z-index: 10003;
+    border-radius: 10px 10px 0 0;
+}
+
+#adv-floating-pin {
+    width: 22px;
+    height: 22px;
+    padding: 0;
+    margin: 0;
+    border-radius: 50%;
+    border: 1px solid rgba(255, 255, 255, 0.25);
+    background: rgba(0, 0, 0, 0.55);
+    color: #ddd;
+    font-size: 10px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    z-index: 10004;
+    opacity: var(--adv-btn-opacity, 0.45);
+    transition: opacity 0.15s ease;
+}
+
+#adv-floating-pin:hover {
+    opacity: 1;
 }
 
 #adv-floating-grid {
     flex: 1;
     min-height: 0;
+    width: 100%;
+    height: 100%;
     display: grid;
-    gap: 4px;
-    padding: 0 4px 4px 4px;
+    padding: 0;
 }
 
 .adv-float-cell {
     position: relative;
     overflow: hidden;
-    border-radius: 6px;
     cursor: pointer;
     background: rgba(0, 0, 0, 0.2);
     min-width: 0;
     min-height: 0;
+    width: 100%;
+    height: 100%;
+    box-shadow: 0 8px 26px rgba(0, 0, 0, 0.48);
+    transition: border-radius 0.18s ease, padding 0.18s ease;
 }
 
 .adv-float-cell img {
@@ -100,6 +206,124 @@
     -webkit-user-drag: none;
 }
 
+/* 플로팅 창 모양 5종 */
+/* 1. 모서리 둥근 네모 (기본) */
+#adv-gallery-popup.floating.shape-rounded .adv-float-cell {
+    border-radius: 12px;
+}
+
+/* 2. 각진 네모 */
+#adv-gallery-popup.floating.shape-square .adv-float-cell {
+    border-radius: 0;
+}
+
+/* 3. 폴라로이드 */
+#adv-gallery-popup.floating.shape-polaroid .adv-float-cell {
+    background: #fafafa;
+    border-radius: 3px;
+    padding: 8px 8px 34px 8px;
+    box-sizing: border-box;
+    box-shadow: 0 12px 28px rgba(0, 0, 0, 0.5), 0 1px 4px rgba(0, 0, 0, 0.25);
+}
+
+#adv-gallery-popup.floating.shape-polaroid .adv-float-cell img {
+    border-radius: 1px;
+    box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.08);
+}
+
+/* 4. 원 / 타원 (크기 조절 시 자연스럽게 타원 변환) */
+#adv-gallery-popup.floating.shape-circle .adv-float-cell {
+    border-radius: 50%;
+}
+
+/* 5. 필름 프레임 */
+#adv-gallery-popup.floating.shape-film .adv-float-cell {
+    background-color: #111;
+    background-image:
+        repeating-linear-gradient(
+            to bottom,
+            transparent 0px,
+            transparent 7px,
+            rgba(255, 255, 255, 0.85) 7px,
+            rgba(255, 255, 255, 0.85) 17px,
+            transparent 17px,
+            transparent 24px
+        ),
+        repeating-linear-gradient(
+            to bottom,
+            transparent 0px,
+            transparent 7px,
+            rgba(255, 255, 255, 0.85) 7px,
+            rgba(255, 255, 255, 0.85) 17px,
+            transparent 17px,
+            transparent 24px
+        );
+    background-size: 7px 100%, 7px 100%;
+    background-position: 5px 0, calc(100% - 5px) 0;
+    background-repeat: no-repeat;
+    border-radius: 4px;
+    padding: 8px 18px;
+    box-sizing: border-box;
+    box-shadow: 0 10px 26px rgba(0, 0, 0, 0.6);
+}
+
+#adv-gallery-popup.floating.shape-film .adv-float-cell img {
+    border-radius: 2px;
+}
+
+/* 고정핀 ON 상태: 이미지(프레임 포함) 외 모든 UI 완전히 숨김/잠금 */
+#adv-gallery-popup.floating.pinned #adv-btn-close,
+#adv-gallery-popup.floating.pinned #adv-resize-handle,
+#adv-gallery-popup.floating.pinned #adv-floating-pin,
+#adv-gallery-popup.floating.pinned #adv-floating-drag-bar {
+    display: none !important;
+}
+
+#adv-gallery-popup.floating.pinned .adv-float-cell {
+    cursor: default;
+}
+
+/* 잠금 상태에서 더블클릭 시 이미지 중앙에 뜨는 반투명 고정 해제 버튼 */
+#adv-floating-unpin-overlay {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    pointer-events: none;
+    opacity: 0;
+    visibility: hidden;
+    transition: opacity 0.18s ease, visibility 0.18s ease;
+    z-index: 10005;
+}
+
+#adv-floating-unpin-overlay.show {
+    opacity: 1;
+    visibility: visible;
+    pointer-events: auto;
+}
+
+#adv-floating-unpin-btn {
+    padding: 10px 18px;
+    border-radius: 999px;
+    border: 1px solid rgba(255, 255, 255, 0.45);
+    background: rgba(0, 0, 0, 0.62);
+    color: #fff;
+    font-size: 13px;
+    font-weight: 600;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    cursor: pointer;
+    backdrop-filter: blur(6px);
+    -webkit-backdrop-filter: blur(6px);
+    box-shadow: 0 6px 20px rgba(0, 0, 0, 0.45);
+}
+
+#adv-floating-unpin-btn:hover {
+    background: rgba(0, 0, 0, 0.8);
+}
+
 .adv-float-empty {
     grid-column: 1 / -1;
     display: flex;
@@ -107,9 +331,11 @@
     justify-content: center;
     color: #ccc;
     font-size: 12px;
+    background: rgba(0, 0, 0, 0.55);
+    border-radius: 10px;
 }
 
-/* 플로팅 모드 전용 리사이즈 핸들 (PC + 모바일 지원) */
+/* 플로팅 모드 전용 리사이즈 핸들 */
 #adv-resize-handle {
     display: none;
     position: absolute;
@@ -118,7 +344,7 @@
     width: 26px;
     height: 26px;
     cursor: nwse-resize;
-    z-index: 10002;
+    z-index: 10004;
     touch-action: none;
     background:
         linear-gradient(135deg, transparent 52%, rgba(255, 255, 255, 0.35) 52%, rgba(255, 255, 255, 0.35) 62%, transparent 62%, transparent 74%, rgba(255, 255, 255, 0.55) 74%, rgba(255, 255, 255, 0.55) 84%, transparent 84%);
@@ -169,7 +395,6 @@
 #adv-gallery-controls::-webkit-scrollbar { height: 4px; }
 #adv-gallery-controls::-webkit-scrollbar-thumb { background: var(--SmartThemeBorderColor, #555); border-radius: 4px; }
 
-/* 상단 바 버튼 높이 36px로 완전 통일 */
 #adv-btn-folder-picker {
     position: relative;
     display: inline-flex;
@@ -277,38 +502,6 @@ select.adv-ctrl-item {
     padding: 0 6px;
 }
 
-.adv-perpage-wrap {
-    display: inline-flex;
-    align-items: center;
-    height: 36px;
-    box-sizing: border-box;
-    padding: 0 8px 0 4px;
-    background: rgba(255, 255, 255, 0.06);
-    border: 1px solid var(--SmartThemeBorderColor, #444);
-    border-radius: 8px;
-    gap: 2px;
-    flex-shrink: 0;
-}
-
-#adv-grid-custom-input {
-    height: 28px;
-    width: 42px;
-    padding: 0 2px;
-    margin: 0;
-    background: transparent;
-    color: var(--SmartThemeBodyColor, #e8e8e8);
-    border: none;
-    outline: none;
-    font-size: 13px;
-    text-align: center;
-}
-
-.adv-perpage-suffix {
-    font-size: 12px;
-    opacity: 0.75;
-    user-select: none;
-}
-
 .adv-ctrl-item:hover { background: rgba(255, 255, 255, 0.12); }
 .adv-ctrl-item:active { transform: scale(0.96); }
 
@@ -327,7 +520,203 @@ select.adv-ctrl-item {
     color: #fff;
 }
 
-/* 팝오버 메뉴 (전체선택 세부 메뉴) */
+/* 설정 모달 */
+#adv-settings-modal {
+    position: fixed;
+    inset: 0;
+    background: rgba(0, 0, 0, 0.55);
+    backdrop-filter: blur(4px);
+    z-index: 10040;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 16px;
+}
+
+.adv-settings-card {
+    width: 100%;
+    max-width: 440px;
+    max-height: 85vh;
+    background: #1d1f24;
+    color: #e8e8e8;
+    border: 1px solid #3a3d45;
+    border-radius: 12px;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+    box-shadow: 0 16px 40px rgba(0, 0, 0, 0.6);
+}
+
+#adv-settings-modal.theme-light .adv-settings-card {
+    background: #ffffff;
+    color: #222;
+    border-color: rgba(0, 0, 0, 0.15);
+}
+
+.adv-settings-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 12px 16px;
+    font-weight: bold;
+    font-size: 15px;
+    border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+}
+
+#adv-settings-modal.theme-light .adv-settings-header {
+    border-bottom-color: rgba(0, 0, 0, 0.1);
+}
+
+#adv-settings-close {
+    width: 28px;
+    height: 28px;
+    border-radius: 50%;
+    border: none;
+    background: rgba(128, 128, 128, 0.25);
+    color: inherit;
+    cursor: pointer;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+}
+
+.adv-settings-body {
+    padding: 8px 16px 14px;
+    overflow-y: auto;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+}
+
+.adv-set-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 10px 0;
+    border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+}
+
+#adv-settings-modal.theme-light .adv-set-row {
+    border-bottom-color: rgba(0, 0, 0, 0.08);
+}
+
+.adv-set-row:last-child {
+    border-bottom: none;
+}
+
+.adv-set-row-actions {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 8px;
+}
+
+.adv-set-info {
+    flex: 1;
+    min-width: 0;
+}
+
+.adv-set-title {
+    font-size: 13px;
+    font-weight: 600;
+}
+
+.adv-set-desc {
+    font-size: 11px;
+    opacity: 0.7;
+    margin-top: 2px;
+    line-height: 1.35;
+}
+
+.adv-set-inline {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    flex-shrink: 0;
+}
+
+.adv-set-ctrl {
+    height: 32px;
+    padding: 0 8px;
+    border-radius: 6px;
+    border: 1px solid rgba(255, 255, 255, 0.2);
+    background: rgba(255, 255, 255, 0.08);
+    color: inherit;
+    font-size: 12px;
+}
+
+#adv-settings-modal.theme-light .adv-set-ctrl {
+    background: #f3f4f6;
+    border-color: rgba(0, 0, 0, 0.18);
+    color: #222;
+}
+
+.adv-set-btn {
+    padding: 6px 10px;
+    border-radius: 6px;
+    border: 1px solid rgba(255, 255, 255, 0.2);
+    background: rgba(255, 255, 255, 0.08);
+    color: inherit;
+    font-size: 12px;
+    cursor: pointer;
+}
+
+#adv-settings-modal.theme-light .adv-set-btn {
+    background: #f3f4f6;
+    border-color: rgba(0, 0, 0, 0.18);
+    color: #222;
+}
+
+.adv-set-btn-danger {
+    color: #ff6b6b;
+    border-color: rgba(255, 107, 107, 0.45);
+}
+
+/* 토글 스위치 */
+.adv-switch {
+    position: relative;
+    display: inline-block;
+    width: 40px;
+    height: 22px;
+    flex-shrink: 0;
+}
+
+.adv-switch input {
+    opacity: 0;
+    width: 0;
+    height: 0;
+}
+
+.adv-slider {
+    position: absolute;
+    cursor: pointer;
+    inset: 0;
+    background-color: rgba(128, 128, 128, 0.4);
+    border-radius: 22px;
+    transition: 0.2s;
+}
+
+.adv-slider::before {
+    position: absolute;
+    content: "";
+    height: 16px;
+    width: 16px;
+    left: 3px;
+    bottom: 3px;
+    background-color: #fff;
+    border-radius: 50%;
+    transition: 0.2s;
+}
+
+.adv-switch input:checked + .adv-slider {
+    background-color: var(--adv-accent);
+}
+
+.adv-switch input:checked + .adv-slider::before {
+    transform: translateX(18px);
+}
+
+/* 팝오버 메뉴 */
 .adv-popover-menu {
     position: fixed;
     flex-direction: column;
@@ -371,7 +760,7 @@ select.adv-ctrl-item {
 #adv-btn-del-sel { color: #ff5c5c; }
 #adv-btn-save-sel { color: #4caf50; }
 
-/* N장보기 자동 크기 조절 & 겹침 방지 */
+/* 갤러리 그리드 */
 #adv-gallery-container {
     flex-grow: 1;
     overflow-y: auto;
@@ -418,7 +807,7 @@ select.adv-ctrl-item {
     transition: transform 0.15s ease, border-color 0.15s ease;
 }
 
-.adv-img-card:hover { transform: scale(1.02); z-index: 2; border-color: var(--SmartThemeBorderColor, #666); }
+.adv-img-card:hover { transform: scale(1.015); z-index: 2; border-color: var(--SmartThemeBorderColor, #666); }
 .adv-img-card img { width: 100%; height: 100%; object-fit: cover; display: block; }
 
 .adv-img-card.selected { border: 2px solid var(--adv-accent); }
@@ -438,32 +827,43 @@ select.adv-ctrl-item {
     box-shadow: 0 1px 4px rgba(0,0,0,0.5);
 }
 
-.adv-btn-fav {
+/* 이미지별 좌측 상단 버튼 묶음 (즐겨찾기 + 그 아래 플로팅) */
+.adv-card-actions {
     position: absolute;
     top: 6px;
     left: 6px;
-    width: 32px;
-    height: 32px;
-    background: rgba(0, 0, 0, 0.45);
-    border: none;
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+    z-index: 3;
+}
+
+.adv-card-btn {
+    width: 30px;
+    height: 30px;
+    background: rgba(0, 0, 0, 0.48);
+    border: 1px solid rgba(255, 255, 255, 0.2);
     border-radius: 50%;
     color: #fff;
-    font-size: 14px;
+    font-size: 13px;
     cursor: pointer;
-    opacity: 0.75;
-    z-index: 3;
+    opacity: var(--adv-btn-opacity, 0.45);
     display: flex;
     align-items: center;
     justify-content: center;
     padding: 0;
     transition: opacity 0.15s ease, transform 0.1s ease;
 }
-.adv-btn-fav:hover { opacity: 1; transform: scale(1.08); }
+
+.adv-card-btn:hover {
+    opacity: 1 !important;
+    transform: scale(1.08);
+}
 
 .adv-btn-fav.active,
 .adv-btn-fav.active i {
     color: #ffd54f !important;
-    opacity: 1 !important;
+    opacity: 0.9 !important;
 }
 
 #adv-pagination {
@@ -516,7 +916,6 @@ select.adv-ctrl-item {
     touch-action: none;
 }
 
-/* 세로로 배치해서 버튼 줄이 이미지 테두리 바깥 윗줄에 오도록 구성 */
 #adv-lightbox-stage {
     position: relative;
     display: inline-flex;
@@ -554,7 +953,7 @@ select.adv-ctrl-item {
     width: 38px;
     height: 38px;
     border-radius: 50%;
-    background: rgba(255, 255, 255, 0.12);
+    background: rgba(255, 255, 255, 0.14);
     border: 1px solid rgba(255, 255, 255, 0.25);
     color: #fff;
     font-size: 15px;
@@ -564,10 +963,12 @@ select.adv-ctrl-item {
     cursor: pointer;
     padding: 0;
     backdrop-filter: blur(4px);
-    transition: transform 0.1s ease, background 0.15s ease;
+    opacity: var(--adv-btn-opacity, 0.45);
+    transition: opacity 0.15s ease, transform 0.1s ease, background 0.15s ease;
 }
 
 .adv-lb-action-btn:hover {
+    opacity: 1 !important;
     background: rgba(255, 255, 255, 0.25);
     transform: scale(1.06);
 }
@@ -575,13 +976,13 @@ select.adv-ctrl-item {
 #adv-lightbox-fav.active,
 #adv-lightbox-fav.active i {
     color: #ffd54f !important;
+    opacity: 0.9 !important;
 }
 
 .adv-lb-del:hover {
     background: rgba(255, 92, 92, 0.7);
 }
 
-/* 라이트박스 UI 요소 (화살표, 카운터, 이미지 윗줄 버튼) 토글 */
 .adv-lb-ui {
     transition: opacity 0.2s ease, visibility 0.2s ease;
 }
