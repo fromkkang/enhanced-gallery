@@ -13,6 +13,7 @@ let isFloatingMode = false;
 let isFloatingPinned = false;
 let floatingStartIndex = 0;
 let unpinOverlayTimer = null;
+let savedPinnedFloatingState = null; // 갤러리 잠시 열었다 닫을 때 복원용
 let currentPage = 1;
 let currentLightboxIndex = 0;
 let currentFolder = null;
@@ -20,15 +21,17 @@ let allFoldersCache = null;
 
 // 기본 커스텀 설정값
 const DEFAULT_SETTINGS = {
-    theme: 'dark',                  // 'dark' | 'light'
-    layout: 'paged',                // 'paged' | 'scroll'
-    itemsPerPage: 8,                // 1 ~ 200 (기본 8장)
-    aspectMode: 'square',           // 'square' | 'original'
-    btnOpacity: 0.45,               // 0.15 ~ 1.0
-    floatingPinEnabled: true,       // true | false
-    floatingUnlockMethod: 'dblclick', // 'dblclick' | 'button'
-    floatingShape: 'rounded',       // 'rounded' | 'square' | 'polaroid' | 'circle' | 'film'
-    protectFavorites: false,        // true | false
+    theme: 'dark',                    // 'dark' | 'light'
+    layout: 'paged',                  // 'paged' | 'scroll'
+    itemsPerPage: 8,                  // 1 ~ 200 (기본 8장)
+    aspectMode: 'square',             // 'square' | 'original'
+    btnOpacity: 0.45,                 // 0.15 ~ 1.0
+    floatingPinEnabled: true,         // true | false
+    floatingUnlockMethod: 'dblclick', // 'dblclick' (기본) | 'button'
+    floatingShape: 'rounded',         // 'rounded' | 'square' | 'polaroid' | 'circle' | 'film'
+    floatingNavEnabled: false,        // 좌우 클릭 이전/이후 이미지 보기 (기본 OFF)
+    floatingZoomEnabled: false,       // 중앙 클릭 확대하기 (기본 OFF)
+    protectFavorites: false,          // true | false
 };
 
 let settings = { ...DEFAULT_SETTINGS };
@@ -162,6 +165,34 @@ function showUnpinOverlayTemporarily() {
     }, 3000);
 }
 
+function restoreSavedPinnedFloating() {
+    if (!savedPinnedFloatingState) return false;
+    const state = savedPinnedFloatingState;
+    savedPinnedFloatingState = null;
+
+    currentImages = state.currentImages;
+    originalImages = state.originalImages;
+    currentFolder = state.currentFolder;
+    floatingStartIndex = state.floatingStartIndex;
+
+    const popup = document.getElementById('adv-gallery-popup');
+    isFloatingMode = true;
+    setSettingsOpen(false);
+    popup.classList.add('floating');
+    popup.style.top = state.top;
+    popup.style.left = state.left;
+    popup.style.width = state.width;
+    popup.style.height = state.height;
+    popup.style.right = 'auto';
+    popup.style.bottom = 'auto';
+    popup.style.display = 'flex';
+
+    applyVisualSettings();
+    setFloatingPinned(true);
+    renderFloatingView();
+    return true;
+}
+
 const template = `
 <div id="adv-gallery-popup">
     <button id="adv-btn-close" title="닫기"><i class="fa-solid fa-xmark"></i></button>
@@ -287,12 +318,34 @@ const template = `
             <div class="adv-set-row" id="adv-set-row-unlock-method">
                 <div class="adv-set-info">
                     <div class="adv-set-title">플로팅 잠금 해제 방법</div>
-                    <div class="adv-set-desc">더블클릭: 모든 버튼 숨기고 더블클릭으로 해제 / 버튼: 좌상단 핀 버튼으로 해제</div>
+                    <div class="adv-set-desc">더블클릭: 핀 버튼까지 숨기고 더블클릭으로 해제 (기본) / 핀 버튼: 핀 버튼만 표시</div>
                 </div>
                 <select id="adv-set-unlock-method" class="adv-set-ctrl">
                     <option value="dblclick">더블클릭으로 해제</option>
                     <option value="button">핀 버튼으로 해제</option>
                 </select>
+            </div>
+
+            <div class="adv-set-row">
+                <div class="adv-set-info">
+                    <div class="adv-set-title">플로팅 좌우 눌러서 이미지 넘기기</div>
+                    <div class="adv-set-desc">플로팅 이미지의 좌/우를 눌러 이전·이후 이미지로 이동합니다. (기본 OFF)</div>
+                </div>
+                <label class="adv-switch">
+                    <input type="checkbox" id="adv-set-float-nav">
+                    <span class="adv-slider"></span>
+                </label>
+            </div>
+
+            <div class="adv-set-row">
+                <div class="adv-set-info">
+                    <div class="adv-set-title">플로팅 중앙 눌러서 확대하기</div>
+                    <div class="adv-set-desc">플로팅 이미지의 중앙을 눌러 전체화면 라이트박스로 봅니다. (기본 OFF)</div>
+                </div>
+                <label class="adv-switch">
+                    <input type="checkbox" id="adv-set-float-zoom">
+                    <span class="adv-slider"></span>
+                </label>
             </div>
 
             <div class="adv-set-row">
@@ -338,7 +391,8 @@ const template = `
         <button class="adv-ctrl-item adv-icon-btn" id="adv-btn-next-page"><i class="fa-solid fa-chevron-right"></i></button>
     </div>
 
-    <div id="adv-resize-handle" title="드래그해서 창 크기 조절"></div>
+    <div id="adv-resize-handle-bl" class="adv-resize-handle" title="드래그해서 창 크기 조절"></div>
+    <div id="adv-resize-handle" class="adv-resize-handle" title="드래그해서 창 크기 조절"></div>
 </div>
 
 <!-- 전체선택 세부 메뉴 팝오버 -->
@@ -378,14 +432,28 @@ function addWandMenuButtons() {
 
                 btn.addEventListener('click', function () {
                     document.getElementById('extensionsMenuButton')?.click();
-                    // 고정핀이 켜져 있고 활성화 상태라면 플로팅 유지
-                    if (isFloatingMode && isFloatingPinned && settings.floatingPinEnabled) {
-                        document.getElementById('adv-gallery-popup').style.display = 'flex';
-                        return;
+                    const popup = document.getElementById('adv-gallery-popup');
+
+                    // 고정된 플로팅 이미지가 켜져 있으면 상태를 저장하고 잠시 꺼둔 뒤 갤러리 실행
+                    if (isFloatingMode && isFloatingPinned) {
+                        const rect = popup.getBoundingClientRect();
+                        savedPinnedFloatingState = {
+                            currentImages: [...currentImages],
+                            originalImages: [...originalImages],
+                            currentFolder,
+                            floatingStartIndex,
+                            top: popup.style.top || `${rect.top}px`,
+                            left: popup.style.left || `${rect.left}px`,
+                            width: popup.style.width || `${rect.width}px`,
+                            height: popup.style.height || `${rect.height}px`,
+                        };
+                    } else {
+                        savedPinnedFloatingState = null;
                     }
+
                     exitFloatingMode();
                     setSettingsOpen(false);
-                    document.getElementById('adv-gallery-popup').style.display = 'flex';
+                    popup.style.display = 'flex';
                     currentFolder = null;
                     loadCharacterFolderImages();
                 });
@@ -873,11 +941,14 @@ function renderFloatingView() {
 
     cell.addEventListener('click', async (e) => {
         if (isFloatingPinned) return;
+        if (!settings.floatingNavEnabled && !settings.floatingZoomEnabled) return;
+
         e.stopPropagation();
         const rect = cell.getBoundingClientRect();
         const relX = (e.clientX - rect.left) / rect.width;
 
         if (relX < 0.28) {
+            if (!settings.floatingNavEnabled) return;
             if (isOldestSort) {
                 if (floatingStartIndex > 0) floatingStartIndex--;
             } else {
@@ -885,6 +956,7 @@ function renderFloatingView() {
             }
             renderFloatingView();
         } else if (relX > 0.72) {
+            if (!settings.floatingNavEnabled) return;
             const currentSrc = currentImages[imgIndex];
             await refreshImagesQuietly();
             if (currentImages.length === 0) {
@@ -904,6 +976,7 @@ function renderFloatingView() {
             }
             renderFloatingView();
         } else {
+            if (!settings.floatingZoomEnabled) return;
             currentLightboxIndex = imgIndex;
             openLightbox();
         }
@@ -913,6 +986,9 @@ function renderFloatingView() {
 }
 
 function enterFloatingMode(startIndex = 0) {
+    // 새로 다른 플로팅 이미지를 띄웠으므로 기존 임시 저장된 고정 상태는 버림
+    savedPinnedFloatingState = null;
+
     setSettingsOpen(false);
     floatingStartIndex = startIndex;
     isFloatingMode = true;
@@ -946,8 +1022,9 @@ function exitFloatingMode() {
 function makeGalleryDraggableAndResizable() {
     const popup = document.getElementById('adv-gallery-popup');
     const dragBar = document.getElementById('adv-floating-drag-bar');
-    const resizeHandle = document.getElementById('adv-resize-handle');
-    if (!popup || !dragBar || !resizeHandle) return;
+    const resizeHandleBR = document.getElementById('adv-resize-handle');
+    const resizeHandleBL = document.getElementById('adv-resize-handle-bl');
+    if (!popup || !dragBar || !resizeHandleBR || !resizeHandleBL) return;
 
     let isDragging = false;
     let offsetX = 0, offsetY = 0;
@@ -1006,25 +1083,48 @@ function makeGalleryDraggableAndResizable() {
     document.addEventListener('touchend', endDrag);
 
     let isResizing = false;
-    let startW = 0, startH = 0, startX = 0, startY = 0;
+    let resizeCorner = 'br'; // 'br' | 'bl'
+    let startW = 0, startH = 0, startX = 0, startY = 0, startLeft = 0;
 
-    function startResize(clientX, clientY) {
+    function startResize(clientX, clientY, corner) {
         if (!isFloatingMode || isFloatingPinned) return;
         const rect = popup.getBoundingClientRect();
+        resizeCorner = corner;
         startW = rect.width;
         startH = rect.height;
         startX = clientX;
         startY = clientY;
+        startLeft = rect.left;
+        popup.style.left = `${rect.left}px`;
+        popup.style.top = `${rect.top}px`;
+        popup.style.right = 'auto';
+        popup.style.bottom = 'auto';
         isResizing = true;
         document.body.style.userSelect = 'none';
     }
 
     function moveResize(clientX, clientY) {
         if (!isResizing) return;
-        const newW = Math.min(Math.max(startW + (clientX - startX), 150), window.innerWidth - 10);
-        const newH = Math.min(Math.max(startH + (clientY - startY), 140), window.innerHeight - 10);
-        popup.style.width = `${newW}px`;
-        popup.style.height = `${newH}px`;
+        const minW = 150, maxW = window.innerWidth - 10;
+        const minH = 140, maxH = window.innerHeight - 10;
+
+        if (resizeCorner === 'br') {
+            const newW = Math.min(Math.max(startW + (clientX - startX), minW), maxW);
+            const newH = Math.min(Math.max(startH + (clientY - startY), minH), maxH);
+            popup.style.width = `${newW}px`;
+            popup.style.height = `${newH}px`;
+        } else {
+            const deltaX = clientX - startX;
+            const rawW = startW - deltaX;
+            const newW = Math.min(Math.max(rawW, minW), maxW);
+            const actualDeltaW = newW - startW;
+            const newLeft = startLeft - actualDeltaW;
+            const newH = Math.min(Math.max(startH + (clientY - startY), minH), maxH);
+
+            popup.style.width = `${newW}px`;
+            popup.style.left = `${newLeft}px`;
+            popup.style.height = `${newH}px`;
+        }
     }
 
     function endResize() {
@@ -1034,22 +1134,27 @@ function makeGalleryDraggableAndResizable() {
         if (isFloatingMode) saveFloatingRect(popup);
     }
 
-    resizeHandle.addEventListener('mousedown', (e) => {
-        if (e.button !== 0) return;
-        e.preventDefault();
-        e.stopPropagation();
-        startResize(e.clientX, e.clientY);
-    });
+    function bindResizeHandle(handle, corner) {
+        handle.addEventListener('mousedown', (e) => {
+            if (e.button !== 0) return;
+            e.preventDefault();
+            e.stopPropagation();
+            startResize(e.clientX, e.clientY, corner);
+        });
+        handle.addEventListener('touchstart', (e) => {
+            if (e.touches.length !== 1) return;
+            e.stopPropagation();
+            e.preventDefault();
+            const t = e.touches[0];
+            startResize(t.clientX, t.clientY, corner);
+        }, { passive: false });
+    }
+
+    bindResizeHandle(resizeHandleBR, 'br');
+    bindResizeHandle(resizeHandleBL, 'bl');
+
     document.addEventListener('mousemove', (e) => moveResize(e.clientX, e.clientY));
     document.addEventListener('mouseup', endResize);
-
-    resizeHandle.addEventListener('touchstart', (e) => {
-        if (e.touches.length !== 1) return;
-        e.stopPropagation();
-        e.preventDefault();
-        const t = e.touches[0];
-        startResize(t.clientX, t.clientY);
-    }, { passive: false });
     document.addEventListener('touchmove', (e) => {
         if (!isResizing || e.touches.length !== 1) return;
         const t = e.touches[0];
@@ -1353,6 +1458,8 @@ function syncSettingsInputs() {
     document.getElementById('adv-set-opacity-val').textContent = `${Math.round(settings.btnOpacity * 100)}%`;
     document.getElementById('adv-set-pin-enabled').checked = !!settings.floatingPinEnabled;
     document.getElementById('adv-set-unlock-method').value = settings.floatingUnlockMethod || 'dblclick';
+    document.getElementById('adv-set-float-nav').checked = !!settings.floatingNavEnabled;
+    document.getElementById('adv-set-float-zoom').checked = !!settings.floatingZoomEnabled;
     document.getElementById('adv-set-protect-fav').checked = !!settings.protectFavorites;
 
     const perPageRow = document.getElementById('adv-set-row-perpage');
@@ -1371,13 +1478,20 @@ function bindEvents() {
     });
 
     document.getElementById('adv-btn-close').onclick = () => {
-        document.getElementById('adv-gallery-popup').style.display = 'none';
         document.getElementById('adv-folder-picker').style.display = 'none';
         selectMenu.style.display = 'none';
         setSettingsOpen(false);
         isSelectMode = false;
         document.getElementById('adv-btn-select').classList.remove('active');
         document.getElementById('adv-selection-actions').style.display = 'none';
+
+        // 아까 고정된 플로팅 이미지가 임시 저장돼 있었다면(다른 이미지를 플로팅하지 않은 경우) 그대로 복원
+        if (!isFloatingMode && savedPinnedFloatingState) {
+            restoreSavedPinnedFloating();
+            return;
+        }
+
+        document.getElementById('adv-gallery-popup').style.display = 'none';
     };
 
     // 기본 창 안 설정 화면 토글
@@ -1449,6 +1563,16 @@ function bindEvents() {
         applyVisualSettings();
     });
 
+    document.getElementById('adv-set-float-nav').addEventListener('change', (e) => {
+        settings.floatingNavEnabled = e.target.checked;
+        safeSaveSettings();
+    });
+
+    document.getElementById('adv-set-float-zoom').addEventListener('change', (e) => {
+        settings.floatingZoomEnabled = e.target.checked;
+        safeSaveSettings();
+    });
+
     document.getElementById('adv-set-protect-fav').addEventListener('change', (e) => {
         settings.protectFavorites = e.target.checked;
         safeSaveSettings();
@@ -1473,7 +1597,7 @@ function bindEvents() {
         toastr.success('즐겨찾기 목록이 초기화되었습니다.');
     });
 
-    // 플로팅 고정핀 버튼 (버튼 모드일 때는 토글, 더블클릭 모드일 때는 잠금 ON)
+    // 플로팅 고정핀 버튼
     document.getElementById('adv-floating-pin').addEventListener('click', (e) => {
         if (!settings.floatingPinEnabled) return;
         e.stopPropagation();
@@ -1484,7 +1608,7 @@ function bindEvents() {
         }
     });
 
-    // 더블클릭 해제 모드: 플로팅 영역 더블클릭 / 모바일 더블탭 시 '고정 해제' 버튼 표시
+    // 더블클릭 해제 모드
     const floatingView = document.getElementById('adv-floating-view');
     floatingView.addEventListener('dblclick', (e) => {
         if (!isFloatingMode || !isFloatingPinned || settings.floatingUnlockMethod === 'button') return;
