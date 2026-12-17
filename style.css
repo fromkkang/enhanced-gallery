@@ -9,8 +9,8 @@
     left: 5vw;
     width: 90vw;
     height: 90vh;
-    min-width: 240px;
-    min-height: 260px;
+    min-width: 150px;
+    min-height: 140px;
     max-width: 98vw;
     max-height: 98vh;
     resize: none;
@@ -27,14 +27,86 @@
     font-size: 14px;
 }
 
-/* 플로팅 모드일 때 스타일 */
+/* 플로팅 모드: 파란 테두리 없음, 이미지 중심으로 최소화 */
 #adv-gallery-popup.floating {
-    box-shadow: 0 14px 40px rgba(0, 0, 0, 0.65);
-    border-color: var(--adv-accent);
+    background: rgba(0, 0, 0, 0.35);
+    border: 1px solid rgba(255, 255, 255, 0.14);
+    border-radius: 10px;
+    box-shadow: 0 8px 28px rgba(0, 0, 0, 0.55);
 }
 
-#adv-gallery-popup.floating #adv-gallery-controls {
+#adv-gallery-popup.floating #adv-gallery-controls,
+#adv-gallery-popup.floating #adv-selection-actions,
+#adv-gallery-popup.floating #adv-gallery-container,
+#adv-gallery-popup.floating #adv-pagination {
+    display: none !important;
+}
+
+#adv-gallery-popup.floating #adv-floating-view {
+    display: flex;
+}
+
+#adv-gallery-popup.floating #adv-btn-close {
+    top: 6px;
+    right: 6px;
+    width: 26px;
+    height: 26px;
+    font-size: 12px;
+    background: rgba(0, 0, 0, 0.55);
+    position: absolute;
+    margin: 0;
+}
+
+#adv-floating-view {
+    display: none;
+    flex-direction: column;
+    width: 100%;
+    height: 100%;
+    position: relative;
+}
+
+#adv-floating-drag-bar {
+    height: 18px;
+    flex-shrink: 0;
     cursor: move;
+    background: linear-gradient(to bottom, rgba(0, 0, 0, 0.45), transparent);
+    touch-action: none;
+}
+
+#adv-floating-grid {
+    flex: 1;
+    min-height: 0;
+    display: grid;
+    gap: 4px;
+    padding: 0 4px 4px 4px;
+}
+
+.adv-float-cell {
+    position: relative;
+    overflow: hidden;
+    border-radius: 6px;
+    cursor: pointer;
+    background: rgba(0, 0, 0, 0.2);
+    min-width: 0;
+    min-height: 0;
+}
+
+.adv-float-cell img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    display: block;
+    user-select: none;
+    -webkit-user-drag: none;
+}
+
+.adv-float-empty {
+    grid-column: 1 / -1;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    color: #ccc;
+    font-size: 12px;
 }
 
 /* 플로팅 모드 전용 리사이즈 핸들 (PC + 모바일 지원) */
@@ -43,14 +115,14 @@
     position: absolute;
     right: 0;
     bottom: 0;
-    width: 28px;
-    height: 28px;
+    width: 26px;
+    height: 26px;
     cursor: nwse-resize;
     z-index: 10002;
     touch-action: none;
     background:
-        linear-gradient(135deg, transparent 50%, rgba(255, 255, 255, 0.35) 50%, rgba(255, 255, 255, 0.35) 60%, transparent 60%, transparent 72%, rgba(255, 255, 255, 0.55) 72%, rgba(255, 255, 255, 0.55) 84%, transparent 84%);
-    border-bottom-right-radius: 13px;
+        linear-gradient(135deg, transparent 52%, rgba(255, 255, 255, 0.35) 52%, rgba(255, 255, 255, 0.35) 62%, transparent 62%, transparent 74%, rgba(255, 255, 255, 0.55) 74%, rgba(255, 255, 255, 0.55) 84%, transparent 84%);
+    border-bottom-right-radius: 10px;
 }
 
 #adv-gallery-popup.floating #adv-resize-handle {
@@ -169,10 +241,18 @@
     font-size: 13px;
     white-space: nowrap;
     transition: all 0.15s ease;
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+}
+
+.adv-text-btn {
+    padding: 0 10px;
+    font-size: 12px;
 }
 
 select.adv-ctrl-item {
-    max-width: 90px;
+    max-width: 110px;
     padding: 0 6px;
 }
 
@@ -213,8 +293,6 @@ select.adv-ctrl-item {
     width: 38px;
     height: 38px;
     padding: 0;
-    display: flex;
-    align-items: center;
     justify-content: center;
     font-size: 15px;
 }
@@ -224,6 +302,44 @@ select.adv-ctrl-item {
     background: var(--adv-accent);
     border-color: var(--adv-accent);
     color: #fff;
+}
+
+/* 팝오버 메뉴 (플로팅 장수 선택 / 전체선택 세부 메뉴) */
+.adv-popover-menu {
+    position: fixed;
+    flex-direction: column;
+    min-width: 150px;
+    background: var(--SmartThemeBlurTintColor, #1e1e1e);
+    border: 1px solid var(--SmartThemeBorderColor, #4a4a4a);
+    border-radius: 8px;
+    box-shadow: 0 10px 28px rgba(0, 0, 0, 0.55);
+    z-index: 10050;
+    padding: 4px;
+    gap: 2px;
+}
+
+.adv-popover-title {
+    padding: 5px 10px 4px;
+    font-size: 11px;
+    color: #aaa;
+    border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+    margin-bottom: 2px;
+}
+
+.adv-popover-item {
+    background: transparent;
+    border: none;
+    color: var(--SmartThemeBodyColor, #e8e8e8);
+    text-align: left;
+    padding: 8px 10px;
+    border-radius: 6px;
+    font-size: 13px;
+    cursor: pointer;
+    white-space: nowrap;
+}
+
+.adv-popover-item:hover {
+    background: color-mix(in srgb, var(--adv-accent) 22%, transparent);
 }
 
 #adv-selection-actions {
@@ -237,9 +353,7 @@ select.adv-ctrl-item {
     overflow-x: auto;
 }
 
-.adv-action-btn { font-weight: bold; }
 #adv-btn-del-sel { color: #ff5c5c; }
-#adv-btn-del-unsel { color: #ffb347; }
 #adv-btn-save-sel { color: #4caf50; }
 
 /* N장보기 겹침 방지 */
@@ -326,7 +440,6 @@ select.adv-ctrl-item {
     border-top: 1px solid var(--SmartThemeBorderColor, #3a3a3a);
     background: rgba(0, 0, 0, 0.12);
 }
-#adv-page-info { font-size: 13px; opacity: 0.75; min-width: 48px; text-align: center; }
 
 #adv-page-input {
     width: 44px;
@@ -370,23 +483,74 @@ select.adv-ctrl-item {
     touch-action: none;
 }
 
+#adv-lightbox-stage {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    max-width: 94vw;
+    max-height: 88vh;
+    transform-origin: center center;
+    transition: transform 0.08s ease-out;
+}
+
 #adv-lightbox-img {
     max-width: 94vw;
     max-height: 88vh;
     object-fit: contain;
     border-radius: 6px;
-    transform-origin: center center;
-    transition: transform 0.08s ease-out;
     user-select: none;
     -webkit-user-drag: none;
     cursor: grab;
+    display: block;
 }
 
 #adv-lightbox-img:active {
     cursor: grabbing;
 }
 
-/* 라이트박스 UI 요소 (화살표, 카운터, 좌상단 즐겨찾기) 토글 */
+/* 이미지 바로 위 좌측 상단 버튼 묶음 (즐겨찾기 / 저장 / 삭제) */
+#adv-lightbox-actions {
+    position: absolute;
+    top: 8px;
+    left: 8px;
+    display: flex;
+    gap: 6px;
+    z-index: 10002;
+}
+
+.adv-lb-action-btn {
+    width: 38px;
+    height: 38px;
+    border-radius: 50%;
+    background: rgba(0, 0, 0, 0.58);
+    border: 1px solid rgba(255, 255, 255, 0.25);
+    color: #fff;
+    font-size: 15px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    padding: 0;
+    backdrop-filter: blur(4px);
+    transition: transform 0.1s ease, background 0.15s ease;
+}
+
+.adv-lb-action-btn:hover {
+    background: rgba(0, 0, 0, 0.78);
+    transform: scale(1.06);
+}
+
+#adv-lightbox-fav.active,
+#adv-lightbox-fav.active i {
+    color: #ffd54f !important;
+}
+
+.adv-lb-del:hover {
+    background: rgba(255, 92, 92, 0.7);
+}
+
+/* 라이트박스 UI 요소 (화살표, 카운터, 이미지 상단 버튼) 토글 */
 .adv-lb-ui {
     transition: opacity 0.2s ease, visibility 0.2s ease;
 }
@@ -395,31 +559,6 @@ select.adv-ctrl-item {
     opacity: 0;
     visibility: hidden;
     pointer-events: none;
-}
-
-#adv-lightbox-fav {
-    position: absolute;
-    top: 16px;
-    left: 16px;
-    width: 44px;
-    height: 44px;
-    border-radius: 50%;
-    background: rgba(0, 0, 0, 0.55);
-    border: 1px solid rgba(255, 255, 255, 0.25);
-    color: #fff;
-    font-size: 18px;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    cursor: pointer;
-    z-index: 10002;
-    padding: 0;
-    backdrop-filter: blur(4px);
-}
-
-#adv-lightbox-fav.active,
-#adv-lightbox-fav.active i {
-    color: #ffd54f !important;
 }
 
 #adv-lightbox-counter {
@@ -459,7 +598,7 @@ select.adv-ctrl-item {
 #adv-nav-right { right: 15px; }
 
 @media screen and (max-width: 768px) {
-    #adv-gallery-popup {
+    #adv-gallery-popup:not(.floating) {
         top: 2vh; left: 2vw;
         width: 96vw; height: 96vh;
     }
@@ -467,7 +606,7 @@ select.adv-ctrl-item {
     .adv-ctrl-item { font-size: 12px; padding: 0 8px; }
     #adv-gallery-controls { padding-right: 14px; flex-wrap: wrap; row-gap: 6px; }
 
-    #adv-btn-close {
+    #adv-gallery-popup:not(.floating) #adv-btn-close {
         position: static;
         margin: 8px 8px 0 auto;
     }
