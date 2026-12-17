@@ -9,6 +9,8 @@ let selectedImages = new Set();
 let favoriteImages = new Set();
 let isSelectMode = false;
 let isFloatingMode = false;
+let floatingCount = 1;
+let floatingStartIndex = 0;
 let currentPage = 1;
 let itemsPerPage = 8;
 let currentLightboxIndex = 0;
@@ -35,7 +37,7 @@ const template = `
 <div id="adv-gallery-popup">
     <button id="adv-btn-close" title="닫기"><i class="fa-solid fa-xmark"></i></button>
 
-    <div id="adv-gallery-controls" title="플로팅 모드에서 빈 공간을 드래그하면 창을 옮길 수 있어요 (더블클릭: 위치 초기화)">
+    <div id="adv-gallery-controls">
         <div id="adv-btn-folder-picker" style="position:relative; font-weight:bold; color:var(--SmartThemeBodyColor); padding:5px 10px; background:rgba(255,255,255,0.05); border-radius:5px; cursor:pointer;">
             <span class="adv-folder-label">🖼 <span id="adv-gallery-folder-name"></span> <span id="adv-gallery-meta" style="color:#999; font-weight:normal; font-size:10px;">(0장, 0MB)</span> <i class="fa-solid fa-chevron-down" style="font-size:9px; opacity:0.6;"></i></span>
 
@@ -45,9 +47,10 @@ const template = `
             </div>
         </div>
 
-        <select class="adv-ctrl-item" id="adv-sort-select" title="정렬">
+        <select class="adv-ctrl-item" id="adv-sort-select" title="정렬 및 필터">
             <option value="newest">최신순</option>
             <option value="oldest">오래된순</option>
+            <option value="favorites">즐겨찾기만</option>
         </select>
 
         <div class="adv-perpage-wrap" title="화면 표시 장수 (자동 저장)">
@@ -55,20 +58,25 @@ const template = `
             <span class="adv-perpage-suffix">장</span>
         </div>
 
-        <div style="margin-left:auto; display:flex; gap:8px;">
-            <button class="adv-ctrl-item adv-icon-btn" id="adv-btn-floating" title="플로팅 모드 (창 크기/위치 조절)"><i class="fa-solid fa-up-right-from-square"></i></button>
-            <button class="adv-ctrl-item adv-icon-btn" id="adv-btn-select" title="다중 선택 모드"><i class="fa-solid fa-list-check"></i></button>
+        <div style="margin-left:auto; display:flex; gap:6px; align-items:center;">
+            <button class="adv-ctrl-item adv-text-btn" id="adv-btn-floating" title="채팅 위에 최신 이미지만 작게 띄워놓는 플로팅 모드">🖼 플로팅</button>
+            <button class="adv-ctrl-item adv-text-btn" id="adv-btn-select" title="다중 선택 모드"><i class="fa-solid fa-list-check"></i> 선택</button>
         </div>
     </div>
 
     <div id="adv-selection-actions">
-        <button class="adv-ctrl-item" id="adv-btn-sel-all"><i class="fa-solid fa-check-square"></i> 전체선택</button>
+        <button class="adv-ctrl-item" id="adv-btn-sel-all"><i class="fa-solid fa-check-square"></i> 전체선택 <i class="fa-solid fa-chevron-down" style="font-size:10px; margin-left:2px;"></i></button>
         <button class="adv-ctrl-item" id="adv-btn-del-sel"><i class="fa-solid fa-trash"></i> 선택삭제(<span id="adv-sel-count">0</span>)</button>
-        <button class="adv-ctrl-item" id="adv-btn-del-unsel" title="즐겨찾기(별) 표시하지 않은 이미지만 전부 삭제합니다"><i class="fa-solid fa-star"></i> 즐겨찾기 제외 삭제</button>
         <button class="adv-ctrl-item" id="adv-btn-save-sel"><i class="fa-solid fa-download"></i> 선택저장</button>
     </div>
 
     <div id="adv-gallery-container"></div>
+
+    <!-- 플로팅 모드 전용 뷰 (이미지 + 최소한의 조작부) -->
+    <div id="adv-floating-view">
+        <div id="adv-floating-drag-bar" title="드래그해서 창 이동"></div>
+        <div id="adv-floating-grid"></div>
+    </div>
 
     <div id="adv-pagination">
         <button class="adv-ctrl-item adv-icon-btn" id="adv-btn-prev-page"><i class="fa-solid fa-chevron-left"></i></button>
@@ -80,11 +88,35 @@ const template = `
     <div id="adv-resize-handle" title="드래그해서 창 크기 조절"></div>
 </div>
 
+<!-- 플로팅 장수 선택 팝오버 -->
+<div id="adv-float-menu" class="adv-popover-menu" style="display:none;">
+    <div class="adv-popover-title">플로팅 표시 장수</div>
+    <button class="adv-popover-item" data-float-count="1">1장</button>
+    <button class="adv-popover-item" data-float-count="2">2장</button>
+    <button class="adv-popover-item" data-float-count="3">3장</button>
+</div>
+
+<!-- 전체선택 세부 메뉴 팝오버 -->
+<div id="adv-select-menu" class="adv-popover-menu" style="display:none;">
+    <button class="adv-popover-item" data-sel-mode="page">현재 화면만</button>
+    <button class="adv-popover-item" data-sel-mode="all">채팅 내 모든 이미지</button>
+    <button class="adv-popover-item" data-sel-mode="favs">즐겨찾기 전체</button>
+    <button class="adv-popover-item" data-sel-mode="unfavs">즐겨찾기 제외 전체</button>
+</div>
+
 <div id="adv-lightbox">
-    <button id="adv-lightbox-fav" class="adv-lb-ui" title="즐겨찾기"><i class="fa-regular fa-star"></i></button>
     <div id="adv-lightbox-counter" class="adv-lb-ui"></div>
     <button class="adv-nav-btn adv-lb-ui" id="adv-nav-left"><i class="fa-solid fa-chevron-left"></i></button>
-    <img id="adv-lightbox-img" src="" draggable="false">
+
+    <div id="adv-lightbox-stage">
+        <div id="adv-lightbox-actions" class="adv-lb-ui">
+            <button id="adv-lightbox-fav" class="adv-lb-action-btn" title="즐겨찾기"><i class="fa-regular fa-star"></i></button>
+            <button id="adv-lightbox-save" class="adv-lb-action-btn" title="저장하기"><i class="fa-solid fa-download"></i></button>
+            <button id="adv-lightbox-del" class="adv-lb-action-btn adv-lb-del" title="삭제하기"><i class="fa-solid fa-trash"></i></button>
+        </div>
+        <img id="adv-lightbox-img" src="" draggable="false">
+    </div>
+
     <button class="adv-nav-btn adv-lb-ui" id="adv-nav-right"><i class="fa-solid fa-chevron-right"></i></button>
 </div>
 `;
@@ -100,6 +132,8 @@ function addWandMenuButtons() {
                 btn.innerHTML = '<div class="fa-solid fa-images extensionsMenuExtensionButton"></div><span>갤러리</span>';
 
                 btn.addEventListener('click', function () {
+                    // 마법봉으로 다시 열면 항상 기본 모드로 초기화
+                    exitFloatingMode();
                     document.getElementById('adv-gallery-popup').style.display = 'flex';
                     currentFolder = null;
                     loadCharacterFolderImages();
@@ -242,6 +276,25 @@ async function toggleFolderPicker() {
     };
 }
 
+function applySortAndFilter() {
+    const sortType = document.getElementById('adv-sort-select').value;
+    if (sortType === 'favorites') {
+        currentImages = originalImages.filter(src => favoriteImages.has(src));
+    } else {
+        currentImages = [...originalImages];
+    }
+    currentPage = 1;
+    floatingStartIndex = 0;
+    selectedImages.clear();
+    document.getElementById('adv-sel-count').innerText = '0';
+
+    if (isFloatingMode) {
+        renderFloatingView();
+    } else {
+        renderGrid();
+    }
+}
+
 async function loadCharacterFolderImages() {
     const container = document.getElementById('adv-gallery-container');
     const context = getContext();
@@ -299,19 +352,15 @@ async function loadCharacterFolderImages() {
 
         const files = await response.json();
         originalImages = files.map(file => `user/images/${folder}/${file}`);
-        currentImages = [...originalImages];
         updateGalleryMeta(originalImages);
 
-        currentPage = 1;
-        selectedImages.clear();
-        document.getElementById('adv-sel-count').innerText = '0';
-
         if (originalImages.length === 0) {
+            currentImages = [];
             container.innerHTML = '<p style="text-align:center; padding-top:40px; color:#aaa; grid-column:1/-1;">이 캐릭터 폴더에 이미지가 없습니다.</p>';
             return;
         }
 
-        renderGrid();
+        applySortAndFilter();
     } catch (e) {
         console.error('이미지 목록 조회 에러:', e);
         container.innerHTML = '<p style="text-align:center; padding-top:40px; color:#aaa; grid-column:1/-1;">이미지 목록을 불러오는 중 오류가 발생했습니다.</p>';
@@ -327,7 +376,16 @@ function computeTileMinSize(n) {
 
 function renderGrid() {
     const container = document.getElementById('adv-gallery-container');
-    if (!currentImages || currentImages.length === 0) return;
+    if (!currentImages || currentImages.length === 0) {
+        const sortType = document.getElementById('adv-sort-select').value;
+        const msg = sortType === 'favorites'
+            ? '즐겨찾기한 이미지가 없습니다.'
+            : '표시할 이미지가 없습니다.';
+        container.innerHTML = `<p style="text-align:center; padding-top:40px; color:#aaa; grid-column:1/-1;">${msg}</p>`;
+        document.getElementById('adv-page-input').value = 1;
+        document.getElementById('adv-page-total').textContent = '/ 1';
+        return;
+    }
 
     container.innerHTML = '';
     container.style.setProperty('--tile-min', computeTileMinSize(itemsPerPage) + 'px');
@@ -358,6 +416,11 @@ function renderGrid() {
             else favoriteImages.add(src);
 
             safeSaveSettings();
+
+            if (document.getElementById('adv-sort-select').value === 'favorites') {
+                applySortAndFilter();
+                return;
+            }
 
             const nowFav = favoriteImages.has(src);
             favBtn.classList.toggle('active', nowFav);
@@ -395,7 +458,7 @@ function renderGrid() {
 }
 
 // ---------------------------------------------------------------------
-// 플로팅 모드: 창 이동 & 크기 조절 (PC + 모바일 터치 지원)
+// 플로팅 모드 (기본 모드와 완전 분리: 최신 1~3장만 깔끔하게 표시)
 // ---------------------------------------------------------------------
 const FLOAT_RECT_STORAGE_KEY = 'advGalleryFloatRect';
 
@@ -426,27 +489,14 @@ function restoreFloatingRect(popup) {
         }
     } catch (e) { /* ignore */ }
 
-    const defaultW = Math.min(Math.round(window.innerWidth * 0.72), 680);
-    const defaultH = Math.min(Math.round(window.innerHeight * 0.6), 520);
-    popup.style.width = `${defaultW}px`;
-    popup.style.height = `${defaultH}px`;
-    popup.style.left = `${Math.max(10, Math.round((window.innerWidth - defaultW) / 2))}px`;
-    popup.style.top = `${Math.max(10, Math.round((window.innerHeight - defaultH) / 2))}px`;
+    const defaultW = Math.min(Math.round(window.innerWidth * 0.55), floatingCount * 170 + 24);
+    const defaultH = Math.min(Math.round(window.innerHeight * 0.35), 260);
+    popup.style.width = `${Math.max(180, defaultW)}px`;
+    popup.style.height = `${Math.max(160, defaultH)}px`;
+    popup.style.left = `${Math.max(10, Math.round((window.innerWidth - Math.max(180, defaultW)) / 2))}px`;
+    popup.style.top = `40px`;
     popup.style.right = 'auto';
     popup.style.bottom = 'auto';
-}
-
-function resetGalleryPosition(popup) {
-    popup.style.top = '';
-    popup.style.left = '';
-    popup.style.right = '';
-    popup.style.bottom = '';
-    popup.style.width = '';
-    popup.style.height = '';
-    if (isFloatingMode) {
-        try { localStorage.removeItem(FLOAT_RECT_STORAGE_KEY); } catch (e) { /* ignore */ }
-        restoreFloatingRect(popup);
-    }
 }
 
 function clampGalleryPosition(popup) {
@@ -464,50 +514,108 @@ function clampGalleryPosition(popup) {
     popup.style.top = `${top}px`;
 }
 
-function toggleFloatingMode() {
-    const popup = document.getElementById('adv-gallery-popup');
-    const btn = document.getElementById('adv-btn-floating');
-    isFloatingMode = !isFloatingMode;
+function renderFloatingView() {
+    const grid = document.getElementById('adv-floating-grid');
+    if (!grid) return;
+    grid.innerHTML = '';
 
-    popup.classList.toggle('floating', isFloatingMode);
-    btn.classList.toggle('active', isFloatingMode);
-
-    if (isFloatingMode) {
-        restoreFloatingRect(popup);
-    } else {
-        popup.style.top = '';
-        popup.style.left = '';
-        popup.style.right = '';
-        popup.style.bottom = '';
-        popup.style.width = '';
-        popup.style.height = '';
+    if (!currentImages || currentImages.length === 0) {
+        grid.innerHTML = '<div class="adv-float-empty">표시할 이미지가 없습니다.</div>';
+        return;
     }
+
+    const total = currentImages.length;
+    if (floatingStartIndex < 0) floatingStartIndex = 0;
+    if (floatingStartIndex >= total) floatingStartIndex = Math.max(0, total - floatingCount);
+
+    const countToShow = Math.min(floatingCount, total);
+    grid.style.gridTemplateColumns = `repeat(${countToShow}, minmax(0, 1fr))`;
+
+    for (let i = 0; i < countToShow; i++) {
+        const imgIndex = (floatingStartIndex + i) % total;
+        const src = currentImages[imgIndex];
+
+        const cell = document.createElement('div');
+        cell.className = 'adv-float-cell';
+
+        const img = document.createElement('img');
+        img.src = src;
+        img.draggable = false;
+        cell.appendChild(img);
+
+        // 이미지 좌측/중앙/우측 클릭 영역 처리
+        cell.addEventListener('click', (e) => {
+            e.stopPropagation();
+            const rect = cell.getBoundingClientRect();
+            const relX = (e.clientX - rect.left) / rect.width;
+
+            if (relX < 0.28) {
+                // 좌측: 이전 이미지
+                floatingStartIndex = (floatingStartIndex - 1 + total) % total;
+                renderFloatingView();
+            } else if (relX > 0.72) {
+                // 우측: 다음 이미지
+                floatingStartIndex = (floatingStartIndex + 1) % total;
+                renderFloatingView();
+            } else {
+                // 중앙: 크게보기
+                currentLightboxIndex = imgIndex;
+                openLightbox();
+            }
+        });
+
+        grid.appendChild(cell);
+    }
+}
+
+function enterFloatingMode(count) {
+    floatingCount = count;
+    floatingStartIndex = 0;
+    isFloatingMode = true;
+
+    // 다중 선택 모드 해제
+    isSelectMode = false;
+    document.getElementById('adv-btn-select').classList.remove('active');
+    document.getElementById('adv-selection-actions').style.display = 'none';
+
+    const popup = document.getElementById('adv-gallery-popup');
+    popup.classList.add('floating');
+    restoreFloatingRect(popup);
+    renderFloatingView();
+}
+
+function exitFloatingMode() {
+    if (!isFloatingMode) return;
+    isFloatingMode = false;
+    const popup = document.getElementById('adv-gallery-popup');
+    popup.classList.remove('floating');
+    popup.style.top = '';
+    popup.style.left = '';
+    popup.style.right = '';
+    popup.style.bottom = '';
+    popup.style.width = '';
+    popup.style.height = '';
 }
 
 function makeGalleryDraggableAndResizable() {
     const popup = document.getElementById('adv-gallery-popup');
-    const handle = document.getElementById('adv-gallery-controls');
+    const dragBar = document.getElementById('adv-floating-drag-bar');
     const resizeHandle = document.getElementById('adv-resize-handle');
-    if (!popup || !handle || !resizeHandle) return;
+    if (!popup || !dragBar || !resizeHandle) return;
 
-    // 1) 헤더 드래그 이동 (PC + 모바일 터치)
+    // 1) 플로팅 모드 상단 드래그 바 이동 (PC + 모바일 터치)
     let isDragging = false;
-    let offsetX = 0;
-    let offsetY = 0;
+    let offsetX = 0, offsetY = 0;
 
-    function startDrag(clientX, clientY, target, isTouch) {
+    function startDrag(clientX, clientY, isTouch) {
         if (!isFloatingMode) return false;
-        if (target.closest('button, input, select, a, #adv-btn-folder-picker')) return false;
-
         const rect = popup.getBoundingClientRect();
         offsetX = clientX - rect.left;
         offsetY = clientY - rect.top;
-
         popup.style.left = `${rect.left}px`;
         popup.style.top = `${rect.top}px`;
         popup.style.right = 'auto';
         popup.style.bottom = 'auto';
-
         isDragging = true;
         if (!isTouch) document.body.style.userSelect = 'none';
         return true;
@@ -518,13 +626,8 @@ function makeGalleryDraggableAndResizable() {
         const minVisible = 60;
         const maxLeft = window.innerWidth - minVisible;
         const maxTop = window.innerHeight - 40;
-
-        let newLeft = clientX - offsetX;
-        let newTop = clientY - offsetY;
-
-        newLeft = Math.min(Math.max(newLeft, minVisible - popup.offsetWidth), maxLeft);
-        newTop = Math.min(Math.max(newTop, 0), maxTop);
-
+        let newLeft = Math.min(Math.max(clientX - offsetX, minVisible - popup.offsetWidth), maxLeft);
+        let newTop = Math.min(Math.max(clientY - offsetY, 0), maxTop);
         popup.style.left = `${newLeft}px`;
         popup.style.top = `${newTop}px`;
     }
@@ -536,17 +639,17 @@ function makeGalleryDraggableAndResizable() {
         if (isFloatingMode) saveFloatingRect(popup);
     }
 
-    handle.addEventListener('mousedown', (e) => {
+    dragBar.addEventListener('mousedown', (e) => {
         if (e.button !== 0) return;
-        if (startDrag(e.clientX, e.clientY, e.target, false)) e.preventDefault();
+        if (startDrag(e.clientX, e.clientY, false)) e.preventDefault();
     });
     document.addEventListener('mousemove', (e) => moveDrag(e.clientX, e.clientY));
     document.addEventListener('mouseup', endDrag);
 
-    handle.addEventListener('touchstart', (e) => {
+    dragBar.addEventListener('touchstart', (e) => {
         if (e.touches.length !== 1) return;
         const t = e.touches[0];
-        startDrag(t.clientX, t.clientY, e.target, true);
+        startDrag(t.clientX, t.clientY, true);
     }, { passive: true });
     document.addEventListener('touchmove', (e) => {
         if (!isDragging || e.touches.length !== 1) return;
@@ -555,12 +658,6 @@ function makeGalleryDraggableAndResizable() {
         e.preventDefault();
     }, { passive: false });
     document.addEventListener('touchend', endDrag);
-
-    handle.addEventListener('dblclick', (e) => {
-        if (!isFloatingMode) return;
-        if (e.target.closest('button, input, select, a, #adv-btn-folder-picker')) return;
-        resetGalleryPosition(popup);
-    });
 
     // 2) 우하단 리사이즈 핸들 (플로팅 모드 전용, PC + 모바일 터치)
     let isResizing = false;
@@ -579,14 +676,8 @@ function makeGalleryDraggableAndResizable() {
 
     function moveResize(clientX, clientY) {
         if (!isResizing) return;
-        const minW = 240;
-        const minH = 260;
-        const maxW = window.innerWidth - 10;
-        const maxH = window.innerHeight - 10;
-
-        const newW = Math.min(Math.max(startW + (clientX - startX), minW), maxW);
-        const newH = Math.min(Math.max(startH + (clientY - startY), minH), maxH);
-
+        const newW = Math.min(Math.max(startW + (clientX - startX), 150), window.innerWidth - 10);
+        const newH = Math.min(Math.max(startH + (clientY - startY), 140), window.innerHeight - 10);
         popup.style.width = `${newW}px`;
         popup.style.height = `${newH}px`;
     }
@@ -629,12 +720,12 @@ function makeGalleryDraggableAndResizable() {
 }
 
 // ---------------------------------------------------------------------
-// 라이트박스: UI 토글, 좌상단 즐겨찾기, 확대/축소 & 팬(PC+모바일)
+// 라이트박스: UI 토글, 이미지 바로 위 좌상단(즐겨찾기/저장/삭제), 줌/팬
 // ---------------------------------------------------------------------
 function updateLightboxTransform() {
-    const img = document.getElementById('adv-lightbox-img');
-    if (img) {
-        img.style.transform = `translate(${lbTranslateX}px, ${lbTranslateY}px) scale(${lbScale})`;
+    const stage = document.getElementById('adv-lightbox-stage');
+    if (stage) {
+        stage.style.transform = `translate(${lbTranslateX}px, ${lbTranslateY}px) scale(${lbScale})`;
     }
 }
 
@@ -661,6 +752,7 @@ function updateLightboxFavBtn() {
 }
 
 function openLightbox() {
+    if (!currentImages || currentImages.length === 0) return;
     resetLightboxZoom();
     setLightboxUiHidden(false);
     document.getElementById('adv-lightbox-img').src = currentImages[currentLightboxIndex];
@@ -670,6 +762,7 @@ function openLightbox() {
 }
 
 function navLightbox(dir) {
+    if (!currentImages || currentImages.length === 0) return;
     resetLightboxZoom();
     currentLightboxIndex += dir;
     if (currentLightboxIndex < 0) currentLightboxIndex = currentImages.length - 1;
@@ -683,8 +776,10 @@ function setupLightboxInteractions() {
     const lightbox = document.getElementById('adv-lightbox');
     const img = document.getElementById('adv-lightbox-img');
     const favBtn = document.getElementById('adv-lightbox-fav');
+    const saveBtn = document.getElementById('adv-lightbox-save');
+    const delBtn = document.getElementById('adv-lightbox-del');
 
-    // 라이트박스 좌측 상단 즐겨찾기 버튼
+    // 즐겨찾기
     favBtn.addEventListener('click', (e) => {
         e.stopPropagation();
         const src = currentImages[currentLightboxIndex];
@@ -695,25 +790,66 @@ function setupLightboxInteractions() {
 
         safeSaveSettings();
         updateLightboxFavBtn();
-        renderGrid();
+
+        if (document.getElementById('adv-sort-select').value === 'favorites') {
+            applySortAndFilter();
+            if (currentImages.length === 0) {
+                lightbox.style.display = 'none';
+                return;
+            }
+            if (currentLightboxIndex >= currentImages.length) currentLightboxIndex = currentImages.length - 1;
+            document.getElementById('adv-lightbox-img').src = currentImages[currentLightboxIndex];
+            document.getElementById('adv-lightbox-counter').textContent = `${currentLightboxIndex + 1} / ${currentImages.length}`;
+            updateLightboxFavBtn();
+        } else if (isFloatingMode) {
+            renderFloatingView();
+        } else {
+            renderGrid();
+        }
     });
 
-    // PC 마우스 휠 확대/축소
+    // 저장하기
+    saveBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const src = currentImages[currentLightboxIndex];
+        if (!src) return;
+        const a = document.createElement('a');
+        a.href = src;
+        a.download = src.split('/').pop();
+        document.body.appendChild(a);
+        a.click();
+        document.body.removeChild(a);
+    });
+
+    // 삭제하기
+    delBtn.addEventListener('click', async (e) => {
+        e.stopPropagation();
+        const src = currentImages[currentLightboxIndex];
+        if (!src) return;
+        const deleted = await deleteTargetImages([src]);
+        if (deleted) {
+            if (currentImages.length === 0) {
+                lightbox.style.display = 'none';
+            } else {
+                if (currentLightboxIndex >= currentImages.length) currentLightboxIndex = currentImages.length - 1;
+                document.getElementById('adv-lightbox-img').src = currentImages[currentLightboxIndex];
+                document.getElementById('adv-lightbox-counter').textContent = `${currentLightboxIndex + 1} / ${currentImages.length}`;
+                updateLightboxFavBtn();
+            }
+        }
+    });
+
+    // PC 마우스 휠 줌
     lightbox.addEventListener('wheel', (e) => {
         if (lightbox.style.display !== 'flex') return;
         e.preventDefault();
         const delta = e.deltaY < 0 ? 0.2 : -0.2;
         lbScale = Math.min(Math.max(lbScale + delta, 1), 5);
-        if (lbScale === 1) {
-            lbTranslateX = 0;
-            lbTranslateY = 0;
-        }
+        if (lbScale === 1) { lbTranslateX = 0; lbTranslateY = 0; }
         updateLightboxTransform();
     }, { passive: false });
 
-    // PC 마우스 드래그 이동(확대 시) & 클릭(UI 토글)
-    let mouseDown = false;
-    let mouseMoved = false;
+    let mouseDown = false, mouseMoved = false;
     let mouseStartX = 0, mouseStartY = 0;
     let startTransX = 0, startTransY = 0;
 
@@ -740,21 +876,16 @@ function setupLightboxInteractions() {
         }
     });
 
-    document.addEventListener('mouseup', () => {
-        mouseDown = false;
-    });
+    document.addEventListener('mouseup', () => { mouseDown = false; });
 
-    // 더블클릭(PC): 1배 <-> 2.5배
+    // PC 더블클릭 줌
     img.addEventListener('dblclick', (e) => {
         e.stopPropagation();
         if (lbScale > 1) resetLightboxZoom();
-        else {
-            lbScale = 2.5;
-            updateLightboxTransform();
-        }
+        else { lbScale = 2.5; updateLightboxTransform(); }
     });
 
-    // 이미지 클릭 시 중간 UI(화살표/즐겨찾기/카운터) 토글 (단일 클릭과 더블클릭 구분)
+    // 이미지 클릭 -> UI 숨김/표시 토글
     let clickTimer = null;
     img.addEventListener('click', (e) => {
         e.stopPropagation();
@@ -770,7 +901,7 @@ function setupLightboxInteractions() {
         }, 200);
     });
 
-    // 배경 클릭 시 닫기
+    // 배경 클릭 닫기
     lightbox.addEventListener('click', (e) => {
         if (e.target.id === 'adv-lightbox') {
             lightbox.style.display = 'none';
@@ -778,13 +909,11 @@ function setupLightboxInteractions() {
         }
     });
 
-    // 모바일 핀치 줌 / 확대 드래그 / 스와이프 넘기기 / 더블탭 줌
-    let touchStartDist = 0;
-    let touchStartScale = 1;
+    // 모바일 핀치 줌 / 확대 드래그 / 스와이프 / 더블탭
+    let touchStartDist = 0, touchStartScale = 1;
     let touchStartX = 0, touchStartY = 0;
     let touchTransStartX = 0, touchTransStartY = 0;
-    let isPinching = false;
-    let touchMoved = false;
+    let isPinching = false, touchMoved = false;
     let lastTapTime = 0;
 
     function getTouchDist(t1, t2) {
@@ -816,10 +945,7 @@ function setupLightboxInteractions() {
             touchMoved = true;
             const dist = getTouchDist(e.touches[0], e.touches[1]);
             lbScale = Math.min(Math.max(touchStartScale * (dist / touchStartDist), 1), 5);
-            if (lbScale === 1) {
-                lbTranslateX = 0;
-                lbTranslateY = 0;
-            }
+            if (lbScale === 1) { lbTranslateX = 0; lbTranslateY = 0; }
             updateLightboxTransform();
         } else if (e.touches.length === 1 && !isPinching) {
             const dx = e.touches[0].clientX - touchStartX;
@@ -845,23 +971,16 @@ function setupLightboxInteractions() {
 
         if (e.changedTouches.length === 1 && !isPinching) {
             const dx = e.changedTouches[0].clientX - touchStartX;
-
-            // 확대 안 된 상태에서 좌우 스와이프 -> 이전/다음 사진
             if (lbScale === 1 && Math.abs(dx) > 50) {
                 navLightbox(dx < 0 ? 1 : -1);
                 return;
             }
-
-            // 탭(이동 거의 없음) -> 더블탭 시 줌 토글, 아니면 mouse click 이벤트로 UI 토글 처리
             if (!touchMoved) {
                 const now = Date.now();
                 if (now - lastTapTime < 260) {
                     if (clickTimer) { clearTimeout(clickTimer); clickTimer = null; }
                     if (lbScale > 1) resetLightboxZoom();
-                    else {
-                        lbScale = 2.5;
-                        updateLightboxTransform();
-                    }
+                    else { lbScale = 2.5; updateLightboxTransform(); }
                     lastTapTime = 0;
                 } else {
                     lastTapTime = now;
@@ -871,7 +990,21 @@ function setupLightboxInteractions() {
     }, { passive: true });
 }
 
+function positionPopoverNearButton(popover, btn) {
+    const rect = btn.getBoundingClientRect();
+    popover.style.display = 'flex';
+    const popW = popover.offsetWidth || 160;
+    let left = rect.left;
+    if (left + popW > window.innerWidth - 8) left = window.innerWidth - popW - 8;
+    if (left < 8) left = 8;
+    popover.style.left = `${left}px`;
+    popover.style.top = `${rect.bottom + 6}px`;
+}
+
 function bindEvents() {
+    const floatMenu = document.getElementById('adv-float-menu');
+    const selectMenu = document.getElementById('adv-select-menu');
+
     document.getElementById('adv-btn-folder-picker').addEventListener('click', (e) => {
         e.stopPropagation();
         toggleFolderPicker();
@@ -879,15 +1012,38 @@ function bindEvents() {
 
     document.getElementById('adv-btn-close').onclick = () => {
         document.getElementById('adv-gallery-popup').style.display = 'none';
+        floatMenu.style.display = 'none';
+        selectMenu.style.display = 'none';
         isSelectMode = false;
         document.getElementById('adv-btn-select').classList.remove('active');
         document.getElementById('adv-selection-actions').style.display = 'none';
     };
 
-    document.getElementById('adv-btn-floating').onclick = () => toggleFloatingMode();
+    // 플로팅 버튼 클릭 -> 장수 선택 메뉴 띄우기
+    document.getElementById('adv-btn-floating').addEventListener('click', (e) => {
+        e.stopPropagation();
+        selectMenu.style.display = 'none';
+        if (floatMenu.style.display === 'flex') {
+            floatMenu.style.display = 'none';
+        } else {
+            positionPopoverNearButton(floatMenu, e.currentTarget);
+        }
+    });
 
-    document.getElementById('adv-sort-select').onchange = () => {
-        loadCharacterFolderImages();
+    floatMenu.querySelectorAll('[data-float-count]').forEach(item => {
+        item.addEventListener('click', () => {
+            const count = parseInt(item.dataset.floatCount, 10);
+            floatMenu.style.display = 'none';
+            enterFloatingMode(count);
+        });
+    });
+
+    document.getElementById('adv-sort-select').onchange = (e) => {
+        if (e.target.value === 'favorites') {
+            applySortAndFilter();
+        } else {
+            loadCharacterFolderImages();
+        }
     };
 
     // N장보기 숫자 입력 시 자동 저장
@@ -925,23 +1081,46 @@ function bindEvents() {
         isSelectMode = !isSelectMode;
         e.currentTarget.classList.toggle('active', isSelectMode);
         document.getElementById('adv-selection-actions').style.display = isSelectMode ? 'flex' : 'none';
+        selectMenu.style.display = 'none';
         selectedImages.clear();
         document.getElementById('adv-sel-count').innerText = '0';
         renderGrid();
     };
 
-    document.getElementById('adv-btn-sel-all').onclick = () => {
-        currentImages.forEach(src => selectedImages.add(src));
-        document.getElementById('adv-sel-count').innerText = selectedImages.size;
-        renderGrid();
-    };
+    // 전체선택 세부 메뉴
+    document.getElementById('adv-btn-sel-all').addEventListener('click', (e) => {
+        e.stopPropagation();
+        floatMenu.style.display = 'none';
+        if (selectMenu.style.display === 'flex') {
+            selectMenu.style.display = 'none';
+        } else {
+            positionPopoverNearButton(selectMenu, e.currentTarget);
+        }
+    });
+
+    selectMenu.querySelectorAll('[data-sel-mode]').forEach(item => {
+        item.addEventListener('click', () => {
+            const mode = item.dataset.selMode;
+            selectMenu.style.display = 'none';
+            selectedImages.clear();
+
+            if (mode === 'page') {
+                const startIdx = (currentPage - 1) * itemsPerPage;
+                currentImages.slice(startIdx, startIdx + itemsPerPage).forEach(src => selectedImages.add(src));
+            } else if (mode === 'all') {
+                currentImages.forEach(src => selectedImages.add(src));
+            } else if (mode === 'favs') {
+                currentImages.filter(src => favoriteImages.has(src)).forEach(src => selectedImages.add(src));
+            } else if (mode === 'unfavs') {
+                currentImages.filter(src => !favoriteImages.has(src)).forEach(src => selectedImages.add(src));
+            }
+
+            document.getElementById('adv-sel-count').innerText = selectedImages.size;
+            renderGrid();
+        });
+    });
 
     document.getElementById('adv-btn-del-sel').onclick = () => deleteTargetImages(Array.from(selectedImages));
-
-    document.getElementById('adv-btn-del-unsel').onclick = () => {
-        const toDelete = currentImages.filter(src => !favoriteImages.has(src));
-        deleteTargetImages(toDelete);
-    };
 
     document.getElementById('adv-btn-save-sel').onclick = () => {
         if (selectedImages.size === 0) { toastr.warning('저장할 이미지를 선택해주세요.'); return; }
@@ -963,6 +1142,12 @@ function bindEvents() {
         const pickerBtn = document.getElementById('adv-btn-folder-picker');
         if (picker.style.display === 'block' && !picker.contains(e.target) && !pickerBtn.contains(e.target)) {
             picker.style.display = 'none';
+        }
+        if (floatMenu.style.display === 'flex' && !floatMenu.contains(e.target) && !e.target.closest('#adv-btn-floating')) {
+            floatMenu.style.display = 'none';
+        }
+        if (selectMenu.style.display === 'flex' && !selectMenu.contains(e.target) && !e.target.closest('#adv-btn-sel-all')) {
+            selectMenu.style.display = 'none';
         }
     });
 
@@ -990,15 +1175,21 @@ function bindEvents() {
 
 async function deleteTargetImages(targetArray) {
     if (targetArray.length === 0) {
-        toastr.warning('삭제 대상 이미지가 없습니다. (모두 즐겨찾기로 보호되어 있을 수 있습니다.)');
-        return;
+        toastr.warning('삭제 대상 이미지가 없습니다.');
+        return false;
     }
 
-    const confirmed = await Popup.show.confirm(`총 ${targetArray.length}장의 이미지를 서버에서 완전히 삭제합니다. 진행할까요?`, '이미지 삭제');
-    if (!confirmed) return;
+    const favCount = targetArray.filter(src => favoriteImages.has(src)).length;
+    const favLine = favCount > 0 ? `<div style="margin-top:8px; color:#ffd54f; font-weight:bold;">즐겨찾기 된 이미지 ${favCount}장이 포함되어있습니다</div>` : '';
+    const message = `총 ${targetArray.length}장의 이미지를 서버에서 완전히 삭제합니다. (복구 불가)${favLine}`;
+
+    const confirmed = await Popup.show.confirm(message, '', {
+        okButton: '삭제',
+        cancelButton: '취소',
+    });
+    if (!confirmed) return false;
 
     const headers = getRequestHeaders();
-
     let failCount = 0;
 
     for (let src of targetArray) {
@@ -1016,19 +1207,25 @@ async function deleteTargetImages(targetArray) {
             }
             originalImages = originalImages.filter(img => img !== src);
             currentImages = currentImages.filter(img => img !== src);
+            favoriteImages.delete(src);
         } catch (e) {
             console.error('삭제 요청 에러:', e);
             failCount++;
         }
     }
 
+    safeSaveSettings();
     selectedImages.clear();
     document.getElementById('adv-sel-count').innerText = '0';
 
     const totalPages = Math.ceil(currentImages.length / itemsPerPage) || 1;
     if (currentPage > totalPages) currentPage = totalPages;
 
-    renderGrid();
+    if (isFloatingMode) {
+        renderFloatingView();
+    } else {
+        renderGrid();
+    }
     updateGalleryMeta(originalImages);
 
     if (failCount > 0) {
@@ -1036,6 +1233,7 @@ async function deleteTargetImages(targetArray) {
     } else {
         toastr.success('삭제 완료! 채팅창의 엑박을 치우려면 메시지를 새로고침/수정해야 합니다.');
     }
+    return failCount < targetArray.length;
 }
 
 jQuery(function () {
@@ -1047,7 +1245,6 @@ jQuery(function () {
     }
     favoriteImages = new Set(loadedFavs);
 
-    // 저장된 N장보기 기본값 불러오기 (없으면 8)
     let savedPerPage = 8;
     if (extension_settings && extension_settings.advGalleryItemsPerPage) {
         savedPerPage = parseInt(extension_settings.advGalleryItemsPerPage, 10);
