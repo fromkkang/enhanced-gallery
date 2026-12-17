@@ -305,7 +305,7 @@
 
 /* 고정핀 ON 상태 공통 */
 #adv-gallery-popup.floating.pinned #adv-btn-close,
-#adv-gallery-popup.floating.pinned #adv-resize-handle {
+#adv-gallery-popup.floating.pinned .adv-resize-handle {
     display: none !important;
 }
 
@@ -376,23 +376,34 @@
     border-radius: 10px;
 }
 
-/* 플로팅 모드 전용 리사이즈 핸들 */
-#adv-resize-handle {
+/* 플로팅 모드 전용 리사이즈 핸들 (우측 하단 + 좌측 하단) */
+.adv-resize-handle {
     display: none;
     position: absolute;
-    right: 0;
     bottom: 0;
     width: 26px;
     height: 26px;
-    cursor: nwse-resize;
     z-index: 10004;
     touch-action: none;
+}
+
+#adv-resize-handle {
+    right: 0;
+    cursor: nwse-resize;
     background:
         linear-gradient(135deg, transparent 52%, rgba(255, 255, 255, 0.35) 52%, rgba(255, 255, 255, 0.35) 62%, transparent 62%, transparent 74%, rgba(255, 255, 255, 0.55) 74%, rgba(255, 255, 255, 0.55) 84%, transparent 84%);
     border-bottom-right-radius: 10px;
 }
 
-#adv-gallery-popup.floating #adv-resize-handle {
+#adv-resize-handle-bl {
+    left: 0;
+    cursor: nesw-resize;
+    background:
+        linear-gradient(225deg, transparent 52%, rgba(255, 255, 255, 0.35) 52%, rgba(255, 255, 255, 0.35) 62%, transparent 62%, transparent 74%, rgba(255, 255, 255, 0.55) 74%, rgba(255, 255, 255, 0.55) 84%, transparent 84%);
+    border-bottom-left-radius: 10px;
+}
+
+#adv-gallery-popup.floating .adv-resize-handle {
     display: block;
 }
 
