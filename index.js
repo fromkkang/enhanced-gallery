@@ -8,6 +8,7 @@ let currentImages = [];
 let selectedImages = new Set();
 let favoriteImages = new Set();
 let isSelectMode = false;
+let isSettingsOpen = false;
 let isFloatingMode = false;
 let isFloatingPinned = false;
 let floatingStartIndex = 0;
@@ -19,14 +20,15 @@ let allFoldersCache = null;
 
 // 기본 커스텀 설정값
 const DEFAULT_SETTINGS = {
-    theme: 'dark',              // 'dark' | 'light'
-    layout: 'paged',            // 'paged' | 'scroll'
-    itemsPerPage: 8,            // 1 ~ 200
-    aspectMode: 'square',       // 'square' | 'original'
-    btnOpacity: 0.45,           // 0.15 ~ 1.0
-    floatingPinEnabled: true,   // true | false
-    floatingShape: 'rounded',   // 'rounded' | 'square' | 'polaroid' | 'circle' | 'film'
-    protectFavorites: false,    // true | false
+    theme: 'dark',                  // 'dark' | 'light'
+    layout: 'paged',                // 'paged' | 'scroll'
+    itemsPerPage: 8,                // 1 ~ 200 (기본 8장)
+    aspectMode: 'square',           // 'square' | 'original'
+    btnOpacity: 0.45,               // 0.15 ~ 1.0
+    floatingPinEnabled: true,       // true | false
+    floatingUnlockMethod: 'dblclick', // 'dblclick' | 'button'
+    floatingShape: 'rounded',       // 'rounded' | 'square' | 'polaroid' | 'circle' | 'film'
+    protectFavorites: false,        // true | false
 };
 
 let settings = { ...DEFAULT_SETTINGS };
@@ -49,16 +51,33 @@ function safeSaveSettings() {
     if (typeof saveSettingsDebounced === 'function') saveSettingsDebounced();
 }
 
+function updateFloatingPinVisibility() {
+    const popup = document.getElementById('adv-gallery-popup');
+    const pinBtn = document.getElementById('adv-floating-pin');
+    if (!popup || !pinBtn) return;
+
+    popup.classList.toggle('unlock-button', settings.floatingUnlockMethod === 'button');
+    popup.classList.toggle('unlock-dblclick', settings.floatingUnlockMethod !== 'button');
+
+    if (!settings.floatingPinEnabled) {
+        pinBtn.style.display = 'none';
+        return;
+    }
+
+    if (isFloatingPinned) {
+        pinBtn.style.display = (settings.floatingUnlockMethod === 'button') ? 'flex' : 'none';
+    } else {
+        pinBtn.style.display = 'flex';
+    }
+}
+
 function applyVisualSettings() {
     const popup = document.getElementById('adv-gallery-popup');
     const lightbox = document.getElementById('adv-lightbox');
-    const settingsModal = document.getElementById('adv-settings-modal');
     if (!popup) return;
 
     // 1. 다크/라이트 모드
-    const isLight = settings.theme === 'light';
-    popup.classList.toggle('theme-light', isLight);
-    if (settingsModal) settingsModal.classList.toggle('theme-light', isLight);
+    popup.classList.toggle('theme-light', settings.theme === 'light');
 
     // 2. 레이아웃 (페이지 넘김 vs 스크롤 보기)
     const isScroll = settings.layout === 'scroll';
@@ -71,24 +90,44 @@ function applyVisualSettings() {
     popup.style.setProperty('--adv-btn-opacity', String(settings.btnOpacity));
     if (lightbox) lightbox.style.setProperty('--adv-btn-opacity', String(settings.btnOpacity));
 
-    // 5. 플로팅 고정핀 버튼 활성화/비활성화
-    const pinBtn = document.getElementById('adv-floating-pin');
-    if (pinBtn) {
-        pinBtn.style.display = (settings.floatingPinEnabled && !isFloatingPinned) ? 'flex' : 'none';
-    }
+    // 5. 플로팅 고정핀 버튼 & 해제 방식
     if (!settings.floatingPinEnabled && isFloatingPinned) {
         setFloatingPinned(false);
     }
+    updateFloatingPinVisibility();
 
     // 6. 플로팅 창 모양
     popup.classList.remove('shape-rounded', 'shape-square', 'shape-polaroid', 'shape-circle', 'shape-film');
     popup.classList.add(`shape-${settings.floatingShape || 'rounded'}`);
 
-    // 7. 설정 모달 내 UI 동기화
+    // 7. 설정 화면 내 UI 동기화
     const perPageRow = document.getElementById('adv-set-row-perpage');
     if (perPageRow) {
         perPageRow.style.display = isScroll ? 'none' : 'flex';
     }
+    const unlockRow = document.getElementById('adv-set-row-unlock-method');
+    if (unlockRow) {
+        unlockRow.style.display = settings.floatingPinEnabled ? 'flex' : 'none';
+    }
+}
+
+function setSettingsOpen(open) {
+    isSettingsOpen = open;
+    const popup = document.getElementById('adv-gallery-popup');
+    const btn = document.getElementById('adv-btn-settings');
+    if (!popup) return;
+
+    if (open) {
+        isSelectMode = false;
+        document.getElementById('adv-btn-select')?.classList.remove('active');
+        document.getElementById('adv-selection-actions').style.display = 'none';
+        document.getElementById('adv-select-menu').style.display = 'none';
+        document.getElementById('adv-folder-picker').style.display = 'none';
+        syncSettingsInputs();
+    }
+
+    popup.classList.toggle('settings-open', open);
+    if (btn) btn.classList.toggle('active', open);
 }
 
 function setFloatingPinned(pinned) {
@@ -98,10 +137,9 @@ function setFloatingPinned(pinned) {
     const unpinOverlay = document.getElementById('adv-floating-unpin-overlay');
 
     if (popup) popup.classList.toggle('pinned', pinned);
-    if (pinBtn) {
-        pinBtn.classList.toggle('active', pinned);
-        pinBtn.style.display = (settings.floatingPinEnabled && !pinned) ? 'flex' : 'none';
-    }
+    if (pinBtn) pinBtn.classList.toggle('active', pinned);
+    updateFloatingPinVisibility();
+
     if (unpinOverlay) {
         unpinOverlay.classList.remove('show');
     }
@@ -112,7 +150,7 @@ function setFloatingPinned(pinned) {
 }
 
 function showUnpinOverlayTemporarily() {
-    if (!isFloatingPinned) return;
+    if (!isFloatingPinned || settings.floatingUnlockMethod === 'button') return;
     const unpinOverlay = document.getElementById('adv-floating-unpin-overlay');
     if (!unpinOverlay) return;
 
@@ -158,34 +196,12 @@ const template = `
 
     <div id="adv-gallery-container"></div>
 
-    <!-- 플로팅 모드 전용 뷰 -->
-    <div id="adv-floating-view">
-        <div id="adv-floating-drag-bar" title="드래그해서 창 이동">
-            <button id="adv-floating-pin" title="고정핀 (화면 잠금)"><i class="fa-solid fa-thumbtack"></i></button>
-        </div>
-        <div id="adv-floating-grid"></div>
-        <!-- 잠금 상태에서 더블클릭/더블탭 시 중앙에 뜨는 고정 해제 버튼 -->
-        <div id="adv-floating-unpin-overlay">
-            <button id="adv-floating-unpin-btn"><i class="fa-solid fa-lock-open"></i> 고정 해제</button>
-        </div>
-    </div>
-
-    <div id="adv-pagination">
-        <button class="adv-ctrl-item adv-icon-btn" id="adv-btn-prev-page"><i class="fa-solid fa-chevron-left"></i></button>
-        <input type="number" id="adv-page-input" min="1" value="1">
-        <span id="adv-page-total">/ 1</span>
-        <button class="adv-ctrl-item adv-icon-btn" id="adv-btn-next-page"><i class="fa-solid fa-chevron-right"></i></button>
-    </div>
-
-    <div id="adv-resize-handle" title="드래그해서 창 크기 조절"></div>
-</div>
-
-<!-- 커스텀 설정 모달 -->
-<div id="adv-settings-modal" style="display:none;">
-    <div class="adv-settings-card">
+    <!-- 기본 창 내부 설정 화면 (크기·위치 동일) -->
+    <div id="adv-settings-panel">
         <div class="adv-settings-header">
+            <button id="adv-settings-back" class="adv-ctrl-item adv-text-btn" title="갤러리로 돌아가기"><i class="fa-solid fa-chevron-left"></i> 갤러리로</button>
             <span><i class="fa-solid fa-gear"></i> 갤러리 설정</span>
-            <button id="adv-settings-close" title="닫기"><i class="fa-solid fa-xmark"></i></button>
+            <span style="width:70px;"></span>
         </div>
         <div class="adv-settings-body">
             <div class="adv-set-row">
@@ -213,7 +229,7 @@ const template = `
             <div class="adv-set-row" id="adv-set-row-perpage">
                 <div class="adv-set-info">
                     <div class="adv-set-title">페이지당 표시 장수</div>
-                    <div class="adv-set-desc">페이지 넘김 모드에서 한 화면에 보일 장수입니다.</div>
+                    <div class="adv-set-desc">페이지 넘김 모드에서 한 화면에 보일 장수입니다. (기본 8장)</div>
                 </div>
                 <div class="adv-set-inline">
                     <input type="number" id="adv-set-perpage" class="adv-set-ctrl" min="1" max="200" style="width:68px; text-align:center;">
@@ -235,7 +251,7 @@ const template = `
             <div class="adv-set-row">
                 <div class="adv-set-info">
                     <div class="adv-set-title">플로팅 창 모양</div>
-                    <div class="adv-set-desc">플로팅으로 띄운 이미지 프레임의 모양을 고릅니다. (원은 크기 조절 시 타원 변환)</div>
+                    <div class="adv-set-desc">플로팅으로 띄운 이미지 프레임 모양입니다. (원은 크기 조절 시 타원 변환)</div>
                 </div>
                 <select id="adv-set-float-shape" class="adv-set-ctrl">
                     <option value="rounded">모서리 둥근 네모</option>
@@ -260,12 +276,23 @@ const template = `
             <div class="adv-set-row">
                 <div class="adv-set-info">
                     <div class="adv-set-title">플로팅 고정핀 활성화</div>
-                    <div class="adv-set-desc">켜면 잠금 시 이미지만 남고, 더블클릭으로 해제할 수 있습니다.</div>
+                    <div class="adv-set-desc">켜면 고정핀으로 플로팅 창을 잠그고 다른 메뉴를 다녀와도 유지합니다.</div>
                 </div>
                 <label class="adv-switch">
                     <input type="checkbox" id="adv-set-pin-enabled">
                     <span class="adv-slider"></span>
                 </label>
+            </div>
+
+            <div class="adv-set-row" id="adv-set-row-unlock-method">
+                <div class="adv-set-info">
+                    <div class="adv-set-title">플로팅 잠금 해제 방법</div>
+                    <div class="adv-set-desc">더블클릭: 모든 버튼 숨기고 더블클릭으로 해제 / 버튼: 좌상단 핀 버튼으로 해제</div>
+                </div>
+                <select id="adv-set-unlock-method" class="adv-set-ctrl">
+                    <option value="dblclick">더블클릭으로 해제</option>
+                    <option value="button">핀 버튼으로 해제</option>
+                </select>
             </div>
 
             <div class="adv-set-row">
@@ -291,6 +318,27 @@ const template = `
             </div>
         </div>
     </div>
+
+    <!-- 플로팅 모드 전용 뷰 -->
+    <div id="adv-floating-view">
+        <div id="adv-floating-drag-bar" title="드래그해서 창 이동">
+            <button id="adv-floating-pin" title="고정핀 (화면 잠금/해제)"><i class="fa-solid fa-thumbtack"></i></button>
+        </div>
+        <div id="adv-floating-grid"></div>
+        <!-- 더블클릭 해제 모드일 때 중앙에 뜨는 고정 해제 버튼 -->
+        <div id="adv-floating-unpin-overlay">
+            <button id="adv-floating-unpin-btn"><i class="fa-solid fa-lock-open"></i> 고정 해제</button>
+        </div>
+    </div>
+
+    <div id="adv-pagination">
+        <button class="adv-ctrl-item adv-icon-btn" id="adv-btn-prev-page"><i class="fa-solid fa-chevron-left"></i></button>
+        <input type="number" id="adv-page-input" min="1" value="1">
+        <span id="adv-page-total">/ 1</span>
+        <button class="adv-ctrl-item adv-icon-btn" id="adv-btn-next-page"><i class="fa-solid fa-chevron-right"></i></button>
+    </div>
+
+    <div id="adv-resize-handle" title="드래그해서 창 크기 조절"></div>
 </div>
 
 <!-- 전체선택 세부 메뉴 팝오버 -->
@@ -336,6 +384,7 @@ function addWandMenuButtons() {
                         return;
                     }
                     exitFloatingMode();
+                    setSettingsOpen(false);
                     document.getElementById('adv-gallery-popup').style.display = 'flex';
                     currentFolder = null;
                     loadCharacterFolderImages();
@@ -663,7 +712,6 @@ function renderGrid() {
         const card = document.createElement('div');
         card.className = `adv-img-card ${selectedImages.has(src) ? 'selected' : ''}`;
 
-        // 좌측 상단 버튼 묶음 (즐겨찾기 + 그 아래 플로팅 버튼)
         const cardActions = document.createElement('div');
         cardActions.className = 'adv-card-actions';
 
@@ -738,7 +786,7 @@ function renderGrid() {
 }
 
 // ---------------------------------------------------------------------
-// 플로팅 모드 (이미지별 버튼 진입 + 모양 5종 + 잠금 시 더블클릭 해제)
+// 플로팅 모드
 // ---------------------------------------------------------------------
 const FLOAT_RECT_STORAGE_KEY = 'advGalleryFloatRect';
 
@@ -865,6 +913,7 @@ function renderFloatingView() {
 }
 
 function enterFloatingMode(startIndex = 0) {
+    setSettingsOpen(false);
     floatingStartIndex = startIndex;
     isFloatingMode = true;
 
@@ -1294,7 +1343,7 @@ function positionPopoverNearButton(popover, btn) {
     popover.style.top = `${rect.bottom + 6}px`;
 }
 
-function syncSettingsModalInputs() {
+function syncSettingsInputs() {
     document.getElementById('adv-set-theme').value = settings.theme;
     document.getElementById('adv-set-layout').value = settings.layout;
     document.getElementById('adv-set-perpage').value = settings.itemsPerPage;
@@ -1303,14 +1352,18 @@ function syncSettingsModalInputs() {
     document.getElementById('adv-set-opacity').value = Math.round(settings.btnOpacity * 100);
     document.getElementById('adv-set-opacity-val').textContent = `${Math.round(settings.btnOpacity * 100)}%`;
     document.getElementById('adv-set-pin-enabled').checked = !!settings.floatingPinEnabled;
+    document.getElementById('adv-set-unlock-method').value = settings.floatingUnlockMethod || 'dblclick';
     document.getElementById('adv-set-protect-fav').checked = !!settings.protectFavorites;
+
     const perPageRow = document.getElementById('adv-set-row-perpage');
     if (perPageRow) perPageRow.style.display = settings.layout === 'scroll' ? 'none' : 'flex';
+
+    const unlockRow = document.getElementById('adv-set-row-unlock-method');
+    if (unlockRow) unlockRow.style.display = settings.floatingPinEnabled ? 'flex' : 'none';
 }
 
 function bindEvents() {
     const selectMenu = document.getElementById('adv-select-menu');
-    const settingsModal = document.getElementById('adv-settings-modal');
 
     document.getElementById('adv-btn-folder-picker').addEventListener('click', (e) => {
         e.stopPropagation();
@@ -1319,23 +1372,22 @@ function bindEvents() {
 
     document.getElementById('adv-btn-close').onclick = () => {
         document.getElementById('adv-gallery-popup').style.display = 'none';
+        document.getElementById('adv-folder-picker').style.display = 'none';
         selectMenu.style.display = 'none';
+        setSettingsOpen(false);
         isSelectMode = false;
         document.getElementById('adv-btn-select').classList.remove('active');
         document.getElementById('adv-selection-actions').style.display = 'none';
     };
 
-    // 설정 버튼 열기/닫기
+    // 기본 창 안 설정 화면 토글
     document.getElementById('adv-btn-settings').addEventListener('click', (e) => {
         e.stopPropagation();
-        syncSettingsModalInputs();
-        settingsModal.style.display = 'flex';
+        setSettingsOpen(!isSettingsOpen);
     });
-    document.getElementById('adv-settings-close').addEventListener('click', () => {
-        settingsModal.style.display = 'none';
-    });
-    settingsModal.addEventListener('click', (e) => {
-        if (e.target.id === 'adv-settings-modal') settingsModal.style.display = 'none';
+    document.getElementById('adv-settings-back').addEventListener('click', (e) => {
+        e.stopPropagation();
+        setSettingsOpen(false);
     });
 
     // 설정 항목 이벤트
@@ -1354,7 +1406,7 @@ function bindEvents() {
 
     document.getElementById('adv-set-perpage').addEventListener('change', (e) => {
         let value = parseInt(e.target.value, 10);
-        if (!value || value < 1) value = 1;
+        if (!value || value < 1) value = 8;
         if (value > 200) value = 200;
         settings.itemsPerPage = value;
         e.target.value = value;
@@ -1391,6 +1443,12 @@ function bindEvents() {
         applyVisualSettings();
     });
 
+    document.getElementById('adv-set-unlock-method').addEventListener('change', (e) => {
+        settings.floatingUnlockMethod = e.target.value;
+        safeSaveSettings();
+        applyVisualSettings();
+    });
+
     document.getElementById('adv-set-protect-fav').addEventListener('change', (e) => {
         settings.protectFavorites = e.target.checked;
         safeSaveSettings();
@@ -1415,17 +1473,21 @@ function bindEvents() {
         toastr.success('즐겨찾기 목록이 초기화되었습니다.');
     });
 
-    // 플로팅 고정핀 버튼 (잠금 ON)
+    // 플로팅 고정핀 버튼 (버튼 모드일 때는 토글, 더블클릭 모드일 때는 잠금 ON)
     document.getElementById('adv-floating-pin').addEventListener('click', (e) => {
         if (!settings.floatingPinEnabled) return;
         e.stopPropagation();
-        setFloatingPinned(true);
+        if (settings.floatingUnlockMethod === 'button') {
+            setFloatingPinned(!isFloatingPinned);
+        } else {
+            setFloatingPinned(true);
+        }
     });
 
-    // 잠금 상태에서 플로팅 영역 더블클릭 / 모바일 더블탭 시 '고정 해제' 버튼 표시
+    // 더블클릭 해제 모드: 플로팅 영역 더블클릭 / 모바일 더블탭 시 '고정 해제' 버튼 표시
     const floatingView = document.getElementById('adv-floating-view');
     floatingView.addEventListener('dblclick', (e) => {
-        if (!isFloatingMode || !isFloatingPinned) return;
+        if (!isFloatingMode || !isFloatingPinned || settings.floatingUnlockMethod === 'button') return;
         if (e.target.closest('#adv-floating-unpin-btn')) return;
         e.stopPropagation();
         showUnpinOverlayTemporarily();
@@ -1433,7 +1495,7 @@ function bindEvents() {
 
     let lastFloatTapTime = 0;
     floatingView.addEventListener('touchend', (e) => {
-        if (!isFloatingMode || !isFloatingPinned) return;
+        if (!isFloatingMode || !isFloatingPinned || settings.floatingUnlockMethod === 'button') return;
         if (e.target.closest('#adv-floating-unpin-btn')) return;
         const now = Date.now();
         if (now - lastFloatTapTime < 280) {
@@ -1548,15 +1610,14 @@ function bindEvents() {
     document.addEventListener('keydown', (e) => {
         const lightbox = document.getElementById('adv-lightbox');
         const lightboxOpen = lightbox.style.display === 'flex';
-        const settingsOpen = settingsModal.style.display === 'flex';
         const popupOpen = document.getElementById('adv-gallery-popup').style.display === 'flex';
 
         if (e.key === 'Escape') {
             if (lightboxOpen) {
                 lightbox.style.display = 'none';
                 resetLightboxZoom();
-            } else if (settingsOpen) {
-                settingsModal.style.display = 'none';
+            } else if (isSettingsOpen) {
+                setSettingsOpen(false);
             } else if (popupOpen && !isFloatingPinned) {
                 document.getElementById('adv-btn-close').click();
             }
@@ -1665,9 +1726,9 @@ jQuery(function () {
     }
     if (loadedSettings && typeof loadedSettings === 'object') {
         settings = { ...DEFAULT_SETTINGS, ...loadedSettings };
-    } else {
-        const legacyPerPage = parseInt(localStorage.getItem('advGalleryItemsPerPage'), 10);
-        if (legacyPerPage >= 1 && legacyPerPage <= 200) settings.itemsPerPage = legacyPerPage;
+    }
+    if (!settings.itemsPerPage || settings.itemsPerPage < 1 || settings.itemsPerPage > 200) {
+        settings.itemsPerPage = 8;
     }
 
     document.body.insertAdjacentHTML('beforeend', template);
