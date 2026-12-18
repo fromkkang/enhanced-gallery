@@ -177,10 +177,11 @@
     touch-action: none;
     display: flex;
     align-items: center;
+    gap: 4px;
     padding: 0 6px;
     z-index: 10003;
     border-radius: 10px 10px 0 0;
-}
+} 
 
 #adv-floating-pin {
     width: 22px;
@@ -210,6 +211,52 @@
     color: #111;
     border-color: rgba(255, 213, 79, 1);
     opacity: 0.95;
+}
+
+#adv-floating-minimize {
+    width: 22px;
+    height: 22px;
+    padding: 0;
+    margin: 0;
+    border-radius: 50%;
+    border: 1px solid rgba(255, 255, 255, 0.25);
+    background: rgba(0, 0, 0, 0.55);
+    color: #ddd;
+    font-size: 10px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    z-index: 10004;
+    opacity: var(--adv-btn-opacity, 0.45);
+    transition: opacity 0.15s ease;
+}
+
+#adv-floating-minimize:hover {
+    opacity: 1;
+}
+
+#adv-floating-minimize.active {
+    background: rgba(59, 157, 255, 0.9);
+    color: #fff;
+    border-color: rgba(59, 157, 255, 1);
+    opacity: 0.95;
+}
+
+/* 최소(축소) 모드일 때 리사이즈 핸들 숨김 */
+#adv-gallery-popup.floating.minimized .adv-resize-handle {
+    display: none !important;
+}
+
+/* 최소 크기 제한 예외 (84x84까지 줄어들 수 있도록) */
+#adv-gallery-popup.floating.minimized {
+    min-width: 84px;
+    min-height: 84px;
+}
+
+/* 고정핀 ON 상태일 때는 축소 버튼도 숨김 */
+#adv-gallery-popup.floating.pinned #adv-floating-minimize {
+    display: none !important;
 }
 
 #adv-floating-grid {
