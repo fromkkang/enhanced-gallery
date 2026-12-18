@@ -11,6 +11,8 @@ let isSelectMode = false;
 let isSettingsOpen = false;
 let isFloatingMode = false;
 let isFloatingPinned = false;
+let isFloatingMinimized = false;
+let floatingPreMinimizeRect = null;
 let floatingStartIndex = 0;
 let unpinOverlayTimer = null;
 let savedPinnedFloatingState = null; // 갤러리 잠시 열었다 닫을 때 복원용
@@ -152,6 +154,45 @@ function setFloatingPinned(pinned) {
     }
 }
 
+function setFloatingMinimized(minimized) {
+    const popup = document.getElementById('adv-gallery-popup');
+    const minBtn = document.getElementById('adv-floating-minimize');
+    if (!popup || !minBtn) return;
+
+    if (minimized === isFloatingMinimized) return;
+    isFloatingMinimized = minimized;
+
+    if (minimized) {
+        const rect = popup.getBoundingClientRect();
+        floatingPreMinimizeRect = {
+            top: popup.style.top || `${rect.top}px`,
+            left: popup.style.left || `${rect.left}px`,
+            width: popup.style.width || `${rect.width}px`,
+            height: popup.style.height || `${rect.height}px`,
+        };
+        popup.classList.add('minimized');
+        popup.style.width = '84px';
+        popup.style.height = '84px';
+        minBtn.classList.add('active');
+        minBtn.title = '원래 크기로 복원';
+        minBtn.innerHTML = '<i class="fa-solid fa-up-right-and-down-left-from-center"></i>';
+        clampGalleryPosition(popup);
+    } else {
+        popup.classList.remove('minimized');
+        if (floatingPreMinimizeRect) {
+            popup.style.top = floatingPreMinimizeRect.top;
+            popup.style.left = floatingPreMinimizeRect.left;
+            popup.style.width = floatingPreMinimizeRect.width;
+            popup.style.height = floatingPreMinimizeRect.height;
+            floatingPreMinimizeRect = null;
+        }
+        minBtn.classList.remove('active');
+        minBtn.title = '잠시 작게 줄이기';
+        minBtn.innerHTML = '<i class="fa-solid fa-minus"></i>';
+        clampGalleryPosition(popup);
+    }
+}
+
 function showUnpinOverlayTemporarily() {
     if (!isFloatingPinned || settings.floatingUnlockMethod === 'button') return;
     const unpinOverlay = document.getElementById('adv-floating-unpin-overlay');
@@ -178,6 +219,7 @@ function restoreSavedPinnedFloating() {
     const popup = document.getElementById('adv-gallery-popup');
     isFloatingMode = true;
     setSettingsOpen(false);
+    setFloatingMinimized(false);
     popup.classList.add('floating');
     popup.style.top = state.top;
     popup.style.left = state.left;
@@ -375,6 +417,7 @@ const template = `
     <!-- 플로팅 모드 전용 뷰 -->
     <div id="adv-floating-view">
         <div id="adv-floating-drag-bar" title="드래그해서 창 이동">
+            <button id="adv-floating-minimize" title="잠시 작게 줄이기"><i class="fa-solid fa-minus"></i></button>
             <button id="adv-floating-pin" title="고정핀 (화면 잠금/해제)"><i class="fa-solid fa-thumbtack"></i></button>
         </div>
         <div id="adv-floating-grid"></div>
@@ -990,6 +1033,7 @@ function enterFloatingMode(startIndex = 0) {
     savedPinnedFloatingState = null;
 
     setSettingsOpen(false);
+    setFloatingMinimized(false);
     floatingStartIndex = startIndex;
     isFloatingMode = true;
 
@@ -1009,8 +1053,9 @@ function exitFloatingMode() {
     if (!isFloatingMode) return;
     isFloatingMode = false;
     setFloatingPinned(false);
+    setFloatingMinimized(false);
     const popup = document.getElementById('adv-gallery-popup');
-    popup.classList.remove('floating', 'pinned');
+    popup.classList.remove('floating', 'pinned', 'minimized');
     popup.style.top = '';
     popup.style.left = '';
     popup.style.right = '';
@@ -1031,7 +1076,7 @@ function makeGalleryDraggableAndResizable() {
 
     function startDrag(clientX, clientY, target, isTouch) {
         if (!isFloatingMode || isFloatingPinned) return false;
-        if (target && target.closest('#adv-floating-pin')) return false;
+        if (target && target.closest('#adv-floating-pin, #adv-floating-minimize')) return false;
         const rect = popup.getBoundingClientRect();
         offsetX = clientX - rect.left;
         offsetY = clientY - rect.top;
@@ -1059,7 +1104,7 @@ function makeGalleryDraggableAndResizable() {
         if (!isDragging) return;
         isDragging = false;
         document.body.style.userSelect = '';
-        if (isFloatingMode) saveFloatingRect(popup);
+        if (isFloatingMode && !isFloatingMinimized) saveFloatingRect(popup);
     }
 
     dragBar.addEventListener('mousedown', (e) => {
@@ -1087,7 +1132,7 @@ function makeGalleryDraggableAndResizable() {
     let startW = 0, startH = 0, startX = 0, startY = 0, startLeft = 0;
 
     function startResize(clientX, clientY, corner) {
-        if (!isFloatingMode || isFloatingPinned) return;
+        if (!isFloatingMode || isFloatingPinned || isFloatingMinimized) return;
         const rect = popup.getBoundingClientRect();
         resizeCorner = corner;
         startW = rect.width;
@@ -1131,7 +1176,7 @@ function makeGalleryDraggableAndResizable() {
         if (!isResizing) return;
         isResizing = false;
         document.body.style.userSelect = '';
-        if (isFloatingMode) saveFloatingRect(popup);
+        if (isFloatingMode && !isFloatingMinimized) saveFloatingRect(popup);
     }
 
     function bindResizeHandle(handle, corner) {
@@ -1595,6 +1640,12 @@ function bindEvents() {
         safeSaveSettings();
         applySortAndFilter();
         toastr.success('즐겨찾기 목록이 초기화되었습니다.');
+    });
+
+    // 플로팅 잠시 작게 줄이기 / 복원 버튼 (고정핀과 별개)
+    document.getElementById('adv-floating-minimize').addEventListener('click', (e) => {
+        e.stopPropagation();
+        setFloatingMinimized(!isFloatingMinimized);
     });
 
     // 플로팅 고정핀 버튼
